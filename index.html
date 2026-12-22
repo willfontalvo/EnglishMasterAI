@@ -98,6 +98,11 @@
             <span>Roleplay</span>
           </button>
 
+          <button type="button" data-tab-target="monologue" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <span>Monólogo</span>
+          </button>
+
           <button type="button" data-tab-target="exams" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             <span>Exámenes</span>
@@ -320,6 +325,17 @@
                 </span>
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-pink-50 text-pink-700">Ver hoy</span>
               </button>
+
+              <button type="button" data-tab-target="monologue" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-xl px-2 transition">
+                <span class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold">5</span>
+                  <span>
+                    <span class="block text-sm font-semibold text-slate-900">Monólogo escrito + Corrección</span>
+                    <span class="block text-xs text-slate-500">Escribe sobre un tema y recibe corrección gramatical</span>
+                  </span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700">Escribir</span>
+              </button>
             </div>
           </div>
         </section>
@@ -462,6 +478,42 @@
           <div id="media-container" class="space-y-4"></div>
         </section>
 
+        <!-- 5C. MONÓLOGO ESCRITO + CORRECCIÓN GRAMATICAL -->
+        <section id="tab-monologue" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">Monólogo y Gramática</h2>
+              <p class="text-xs text-slate-500 mt-1">
+                Escribe un párrafo corto en inglés sobre el tema propuesto y la IA calificará tu gramática y te dará la versión corregida.
+              </p>
+            </div>
+            <button id="new-monologue-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold shrink-0">
+              Nuevo tema
+            </button>
+          </div>
+
+          <div id="monologue-prompt-box" class="vocab-card rounded-2xl p-5 space-y-3">
+            <p class="text-sm text-slate-500 text-center py-4">
+              Pulsa <strong class="text-indigo-600">Nuevo tema</strong> para recibir una propuesta personalizada, o escribe libremente en inglés abajo.
+            </p>
+          </div>
+
+          <form id="monologue-form" class="vocab-card rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <label for="monologue-textarea" class="text-xs font-semibold text-slate-700">Tu monólogo en inglés</label>
+              <span id="monologue-word-count" class="text-[11px] font-medium text-slate-400">0 palabras</span>
+            </div>
+            <textarea id="monologue-textarea" rows="5" maxlength="1200" required
+              placeholder="Write 3 to 6 sentences in English here..."
+              class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-y"></textarea>
+            <button id="grade-monologue-btn" type="submit" class="btn-brand w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold">
+              Calificar mi gramática
+            </button>
+          </form>
+
+          <div id="monologue-result-box" class="space-y-4"></div>
+        </section>
+
         <!-- 6. PROGRESO (Repaso SM-2 + Biblioteca) -->
         <section id="tab-progress" class="view-panel hidden space-y-6">
           <div class="flex items-center justify-between flex-wrap gap-2">
@@ -480,7 +532,21 @@
           </div>
 
           <!-- Sub-vista Repaso SM-2 -->
-          <div id="progress-review-panel">
+          <div id="progress-review-panel" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl p-2.5">
+              <span class="text-xs font-semibold text-slate-600 px-1">Dirección de tarjetas:</span>
+              <div class="flex gap-1" id="review-direction-controls">
+                <button type="button" data-review-dir="mixed" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white transition">
+                  Mixto (ES ↔ EN)
+                </button>
+                <button type="button" data-review-dir="es-en" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+                  🇪🇸 → 🇬🇧 Decir en inglés
+                </button>
+                <button type="button" data-review-dir="en-es" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+                  🇬🇧 → 🇪🇸 Entender
+                </button>
+              </div>
+            </div>
             <div id="review-container"></div>
           </div>
 
@@ -647,6 +713,6 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/ui.js?v=6"></script>
+  <script type="module" src="./js/ui.js?v=7"></script>
 </body>
 </html>

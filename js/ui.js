@@ -22,12 +22,14 @@ import {
 } from './db.js';
 import {
   requestDailyVocabulary,
+  requestGradeMonologue,
   requestHowToSay,
   requestLessonExam,
   requestMediaRecommendations,
+  requestMonologuePrompt,
   requestRoleplayTurn,
 } from './api.js';
-import { calculateSm2, getLocalDateString, previewSm2Intervals } from './sm2.js';
+import { calculateAnkiSm2, getLocalDateString, previewSm2Intervals } from './sm2.js';
 
 const TYPE_META = {
   irregular_verb: {
@@ -73,9 +75,19 @@ const state = {
   authMode: 'login',
   reviewIndex: 0,
   reviewRevealed: false,
+  reviewDirection: localStorage.getItem('vocab_review_dir') || 'mixed', // 'mixed' | 'es-en' | 'en-es'
+  reviewCardCounter: 0,
+  sessionRepeats: {}, // { [wordId]: number } contador de repeticiones en la sesión actual
   librarySearch: '',
   libraryFilter: 'all',
   isGenerating: false,
+  // Monólogo
+  monologue: {
+    loadingPrompt: false,
+    loadingGrade: false,
+    prompt: null,
+    evaluation: null,
+  },
   // Roleplay state (4 AI turns + 4 User turns)
   roleplay: {
     active: false,
@@ -142,6 +154,7 @@ const el = {
     exams: document.getElementById('tab-exams'),
     howtosay: document.getElementById('tab-howtosay'),
     media: document.getElementById('tab-media'),
+    monologue: document.getElementById('tab-monologue'),
     progress: document.getElementById('tab-progress'),
     profile: document.getElementById('tab-profile'),
     settings: document.getElementById('tab-settings'),
@@ -188,6 +201,18 @@ const el = {
   // Música y TV
   refreshMediaBtn: document.getElementById('refresh-media-btn'),
   mediaContainer: document.getElementById('media-container'),
+
+  // Monólogo
+  newMonologueBtn: document.getElementById('new-monologue-btn'),
+  monologuePromptBox: document.getElementById('monologue-prompt-box'),
+  monologueForm: document.getElementById('monologue-form'),
+  monologueTextarea: document.getElementById('monologue-textarea'),
+  monologueWordCount: document.getElementById('monologue-word-count'),
+  gradeMonologueBtn: document.getElementById('grade-monologue-btn'),
+  monologueResultBox: document.getElementById('monologue-result-box'),
+
+  // Review direction
+  reviewDirectionButtons: document.querySelectorAll('[data-review-dir]'),
 
   // Progress (Review + Library)
   subtabReviewBtn: document.getElementById('subtab-review-btn'),
@@ -336,6 +361,26 @@ function bindEvents() {
 
   // Música y TV
   el.refreshMediaBtn?.addEventListener('click', handleRefreshMedia);
+
+  // Monólogo
+  el.newMonologueBtn?.addEventListener('click', handleNewMonologuePrompt);
+  el.monologueForm?.addEventListener('submit', handleGradeMonologue);
+  el.monologueTextarea?.addEventListener('input', () => {
+    const words = el.monologueTextarea.value.trim().split(/\s+/).filter(Boolean).length;
+    if (el.monologueWordCount) el.monologueWordCount.textContent = `${words} palabras`;
+  });
+
+  // Dirección de tarjetas de Repaso (Mixto / ES->EN / EN->ES)
+  el.reviewDirectionButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.reviewDirection = btn.dataset.reviewDir;
+      localStorage.setItem('vocab_review_dir', state.reviewDirection);
+      state.reviewRevealed = false;
+      renderReviewDirectionButtons();
+      renderReviewSection();
+    });
+  });
+  renderReviewDirectionButtons();
 
   // Progreso subtabs
   el.subtabReviewBtn.addEventListener('click', () => switchProgressSubtab('review'));
@@ -1547,7 +1592,182 @@ function renderMediaSection() {
   `;
 }
 
-// --- REPASO SM-2 (con soporte interactivo de 3 tiempos!) ---
+// --- MONÓLOGO ESCRITO + CORRECCIÓN GRAMATICAL ---
+async function handleNewMonologuePrompt() {
+  if (state.monologue.loadingPrompt) return;
+  state.monologue.loadingPrompt = true;
+  state.monologue.evaluation = null;
+  el.monologueResultBox.innerHTML = '';
+  setButtonLoading(el.newMonologueBtn, true, 'Generando tema...');
+  el.monologuePromptBox.innerHTML = `<p class="text-sm text-indigo-600 text-center py-4 animate-pulse">Creando un tema adaptado a tu nivel y rutina...</p>`;
+
+  try {
+    const lessonWords = getCurrentLessonContextItems().map((it) => it.word);
+    const promptObj = await requestMonologuePrompt({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonWords,
+    });
+    state.monologue.prompt = promptObj;
+    renderMonologuePrompt();
+  } catch (error) {
+    showToast(error.message, 'error');
+    el.monologuePromptBox.innerHTML = `<p class="text-sm text-rose-600 text-center py-4">${escapeHtml(error.message)}</p>`;
+  } finally {
+    state.monologue.loadingPrompt = false;
+    setButtonLoading(el.newMonologueBtn, false, 'Nuevo tema');
+  }
+}
+
+function renderMonologuePrompt() {
+  const p = state.monologue.prompt;
+  if (!p) return;
+  const pills = (p.suggestedWords || [])
+    .map(
+      (w) =>
+        `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">${escapeHtml(w)}</span>`
+    )
+    .join('');
+
+  el.monologuePromptBox.innerHTML = `
+    <div class="space-y-3">
+      <div>
+        <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Tema del monólogo</span>
+        <h3 class="text-lg font-extrabold text-slate-900 mt-0.5">${escapeHtml(p.titleEs)}</h3>
+      </div>
+      <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(p.instructionsEs)}</p>
+      ${
+        pills
+          ? `<div><span class="block text-[11px] font-semibold text-slate-400 mb-1.5">Palabras sugeridas para incluir:</span><div class="flex flex-wrap gap-1.5">${pills}</div></div>`
+          : ''
+      }
+      ${
+        p.starterEn
+          ? `<p class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">💡 Puedes empezar así: <strong class="text-slate-800">"${escapeHtml(p.starterEn)}"</strong></p>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+async function handleGradeMonologue(e) {
+  e.preventDefault();
+  if (state.monologue.loadingGrade) return;
+  const userTextEn = el.monologueTextarea.value.trim();
+  if (!userTextEn) {
+    showToast('Escribe tu monólogo en inglés primero.', 'info');
+    return;
+  }
+
+  state.monologue.loadingGrade = true;
+  setButtonLoading(el.gradeMonologueBtn, true, 'Calificando gramática...');
+  el.monologueResultBox.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-indigo-600 animate-pulse">Analizando tu gramática y preparando correcciones...</div>`;
+
+  try {
+    const topic = state.monologue.prompt?.titleEs || 'Monólogo libre en inglés';
+    const evaluation = await requestGradeMonologue({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      topic,
+      userTextEn,
+    });
+    state.monologue.evaluation = evaluation;
+    renderMonologueEvaluation();
+  } catch (error) {
+    showToast(error.message, 'error');
+    el.monologueResultBox.innerHTML = '';
+  } finally {
+    state.monologue.loadingGrade = false;
+    setButtonLoading(el.gradeMonologueBtn, false, 'Calificar mi gramática');
+  }
+}
+
+function renderMonologueEvaluation() {
+  const ev = state.monologue.evaluation;
+  if (!ev) return;
+
+  const mistakesHtml =
+    Array.isArray(ev.mistakes) && ev.mistakes.length > 0
+      ? `
+        <div class="space-y-2.5">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-rose-600">Correcciones de gramática</h4>
+          ${ev.mistakes
+            .map(
+              (m) => `
+              <div class="rounded-xl bg-rose-50/60 border border-rose-200 p-3 space-y-1">
+                <p class="text-xs">
+                  <span class="line-through text-rose-600 font-medium">${escapeHtml(m.original)}</span>
+                  <span class="mx-1.5 text-slate-400">→</span>
+                  <span class="text-emerald-700 font-bold">${escapeHtml(m.correction)}</span>
+                </p>
+                <p class="text-xs text-slate-600">${escapeHtml(m.explanationEs)}</p>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `
+      : `<div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-700">✨ ¡No se encontraron errores gramaticales! Excelente trabajo.</div>`;
+
+  el.monologueResultBox.innerHTML = `
+    <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Evaluación de gramática</span>
+          <h3 class="text-lg font-extrabold text-slate-900">Resultado de tu monólogo</h3>
+        </div>
+        <span class="px-3.5 py-1.5 rounded-2xl text-lg font-extrabold bg-indigo-600 text-white">
+          ${ev.score}/100
+        </span>
+      </div>
+
+      <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase text-emerald-700">Versión corregida y natural</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-speak-slow="${escapeAttr(ev.correctedTextEn)}" class="px-2 h-8 rounded-lg bg-white border border-emerald-200 text-xs font-semibold text-slate-700">🐢</button>
+            <button type="button" data-speak="${escapeAttr(ev.correctedTextEn)}" class="w-8 h-8 rounded-lg bg-white border border-emerald-200 text-emerald-700 flex items-center justify-center">
+              ${speakerIconSvg('w-4 h-4')}
+            </button>
+          </div>
+        </div>
+        <p class="text-sm font-semibold text-slate-900 leading-relaxed">${escapeHtml(ev.correctedTextEn)}</p>
+      </div>
+
+      ${mistakesHtml}
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
+          <strong class="block text-slate-900 mb-0.5">✅ Qué hiciste bien</strong>
+          ${escapeHtml(ev.strengthsEs)}
+        </div>
+        <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3 text-xs text-indigo-900">
+          <strong class="block text-indigo-950 mb-0.5">💡 Consejo para la próxima</strong>
+          ${escapeHtml(ev.tipEs)}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+// --- REPASO SM-2 (Anki real con minutos/días + Bidireccional ES↔EN) ---
+function renderReviewDirectionButtons() {
+  el.reviewDirectionButtons?.forEach((btn) => {
+    const active = btn.dataset.reviewDir === state.reviewDirection;
+    btn.className = active
+      ? 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white transition'
+      : 'px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition';
+  });
+}
+
+function getEffectiveCardDirection(card) {
+  if (state.reviewDirection === 'es-en') return 'es-en';
+  if (state.reviewDirection === 'en-es') return 'en-es';
+  // Modo mixto: alterna de forma determinista según contador + repeticiones
+  const seed = (state.reviewCardCounter + (state.sessionRepeats[card.id] || 0)) % 2;
+  return seed === 0 ? 'es-en' : 'en-es';
+}
+
 function renderReviewSection() {
   if (state.dueWords.length === 0) {
     el.reviewContainer.innerHTML = `
@@ -1568,12 +1788,15 @@ function renderReviewSection() {
 
   const card = state.dueWords[state.reviewIndex];
   const meta = TYPE_META[card.type] || TYPE_META.noun;
-  const previews = previewSm2Intervals(card.sm2);
+  const repeats = state.sessionRepeats[card.id] || 0;
+  const previews = previewSm2Intervals(card.sm2, repeats);
   const activeTense = state.selectedTenses[card.id] || 'base';
   const tenses = parseTenseExamples(card);
   const currentExample = card.forms ? tenses[activeTense] || tenses.base : tenses.base;
   const activeWord = card.forms ? card.forms[activeTense] || card.word : card.word;
   const currentPronunciation = getPronunciationForTense(card, activeTense);
+  const direction = getEffectiveCardDirection(card);
+  const isEsToEn = direction === 'es-en';
 
   const formsHtml = card.forms
     ? `
@@ -1602,22 +1825,37 @@ function renderReviewSection() {
     `
     : '';
 
-  el.reviewContainer.innerHTML = `
-    <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-3 px-1">
-      <span>Tarjeta ${state.reviewIndex + 1} de ${state.dueWords.length}</span>
-      <span>Repeticiones: ${card.sm2?.repetition ?? 0} · EF: ${card.sm2?.efactor ?? 2.5}</span>
-    </div>
-
-    <div class="vocab-card rounded-2xl p-5 sm:p-7">
-      <div class="flex items-center justify-between gap-3">
+  const frontBlock = isEsToEn
+    ? `
+      <div class="flex items-center justify-between gap-2">
         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.badgeClass}">
           ${meta.label}
         </span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+          🇪🇸 → 🇬🇧 Dilo en inglés
+        </span>
+      </div>
+
+      <div class="my-7 text-center">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">¿Cómo se dice en inglés?</p>
+        <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">${escapeHtml(card.translation)}</h2>
+      </div>
+    `
+    : `
+      <div class="flex items-center justify-between gap-3">
         <div class="flex items-center gap-2">
-          <button type="button" data-speak-slow="${escapeAttr(activeWord)}" class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.badgeClass}">
+            ${meta.label}
+          </span>
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+            🇬🇧 → 🇪🇸 Entender
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" data-speak-slow="${escapeAttr(activeWord)}" class="px-2.5 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition">
             🐢 Lento
           </button>
-          <button type="button" data-speak="${escapeAttr(activeWord)}" class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition">
+          <button type="button" data-speak="${escapeAttr(activeWord)}" class="w-10 h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition">
             ${speakerIconSvg()}
           </button>
         </div>
@@ -1631,15 +1869,46 @@ function renderReviewSection() {
             : ''
         }
       </div>
+    `;
+
+  const revealedAnswerHeader = isEsToEn
+    ? `
+      <div class="text-center space-y-2">
+        <div class="flex items-center justify-center gap-2">
+          <p class="text-2xl sm:text-3xl font-extrabold text-indigo-700">${escapeHtml(activeWord)}</p>
+          <button type="button" data-speak-slow="${escapeAttr(activeWord)}" class="px-2 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-700">🐢</button>
+          <button type="button" data-speak="${escapeAttr(activeWord)}" class="w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+            ${speakerIconSvg('w-4 h-4')}
+          </button>
+        </div>
+        ${
+          currentPronunciation
+            ? `<p class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700"><span>🗣️ Suena como:</span> <span class="font-mono text-indigo-900">${escapeHtml(currentPronunciation)}</span></p>`
+            : ''
+        }
+      </div>
+    `
+    : `
+      <div class="text-center">
+        <p class="text-xl font-bold text-emerald-600">${escapeHtml(card.translation)}</p>
+      </div>
+    `;
+
+  el.reviewContainer.innerHTML = `
+    <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-3 px-1">
+      <span>Pendientes hoy: ${state.dueWords.length}</span>
+      <span>Repeticiones hoy: ${repeats} · Nivel SM-2: ${card.sm2?.repetition ?? 0}</span>
+    </div>
+
+    <div class="vocab-card rounded-2xl p-5 sm:p-7">
+      ${frontBlock}
 
       ${
         !state.reviewRevealed
           ? `<button id="reveal-answer-btn" type="button" class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm">Mostrar respuesta</button>`
           : `
             <div class="border-t border-slate-100 pt-5 space-y-4">
-              <div class="text-center">
-                <p class="text-xl font-bold text-emerald-600">${escapeHtml(card.translation)}</p>
-              </div>
+              ${revealedAnswerHeader}
               ${formsHtml}
               <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 ${card.forms ? `<span class="block text-[11px] font-bold uppercase text-indigo-600 mb-1">Ejemplo en ${TENSE_LABELS[activeTense]}</span>` : ''}
@@ -1656,20 +1925,20 @@ function renderReviewSection() {
                 <p class="text-xs text-center font-medium text-slate-500 mb-2.5">¿Qué tan bien la recordaste?</p>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button type="button" data-rate="1" class="py-2.5 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 transition">
-                    <span class="block text-sm font-bold">Otra vez</span>
-                    <span class="block text-[11px] opacity-80">${previews[1]}</span>
+                    <span class="block text-sm font-bold">Muy difícil</span>
+                    <span class="block text-[11px] font-semibold opacity-85">${previews[1]}</span>
                   </button>
                   <button type="button" data-rate="3" class="py-2.5 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 transition">
                     <span class="block text-sm font-bold">Difícil</span>
-                    <span class="block text-[11px] opacity-80">${previews[3]}</span>
+                    <span class="block text-[11px] font-semibold opacity-85">${previews[3]}</span>
                   </button>
                   <button type="button" data-rate="4" class="py-2.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 transition">
                     <span class="block text-sm font-bold">Bien</span>
-                    <span class="block text-[11px] opacity-80">${previews[4]}</span>
+                    <span class="block text-[11px] font-semibold opacity-85">${previews[4]}</span>
                   </button>
                   <button type="button" data-rate="5" class="py-2.5 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 transition">
                     <span class="block text-sm font-bold">Fácil</span>
-                    <span class="block text-[11px] opacity-80">${previews[5]}</span>
+                    <span class="block text-[11px] font-semibold opacity-85">${previews[5]}</span>
                   </button>
                 </div>
               </div>
@@ -1691,16 +1960,38 @@ function renderReviewSection() {
 
 async function handleRateCard(card, quality) {
   try {
-    const nextSm2 = calculateSm2(card.sm2, quality);
+    const repeats = state.sessionRepeats[card.id] || 0;
+    const result = calculateAnkiSm2(card.sm2, quality, repeats);
+    const nextSm2 = result.sm2;
+
     await updateWordSm2(state.user.uid, card.id, nextSm2);
+
+    const updatedCard = { ...card, sm2: nextSm2 };
+    state.allWords = state.allWords.map((w) => (w.id === card.id ? updatedCard : w));
     state.dueWords = state.dueWords.filter((w) => w.id !== card.id);
-    state.allWords = state.allWords.map((w) => (w.id === card.id ? { ...w, sm2: nextSm2 } : w));
+
+    if (result.requeueInSession) {
+      // Incrementa contador de repeticiones hoy para acercar cada vez más el repaso
+      state.sessionRepeats[card.id] = repeats + 1;
+      // Reinsertar más cerca si delayMinutes es 1 min (posición 1) o un poco más adelante si es 3-5 min
+      const insertPos =
+        result.delayMinutes <= 1
+          ? Math.min(1, state.dueWords.length)
+          : Math.min(3, state.dueWords.length);
+      state.dueWords.splice(insertPos, 0, updatedCard);
+      showToast(`"${card.word}" volverá en ${result.label} en esta sesión.`, 'info');
+    } else {
+      delete state.sessionRepeats[card.id];
+      showToast(`"${card.word}" programada en ${result.label} (${nextSm2.nextReviewDate}).`, 'success');
+    }
+
+    state.reviewCardCounter += 1;
     state.reviewRevealed = false;
     state.reviewIndex = 0;
+
     renderStats();
     renderReviewSection();
     renderLibrary();
-    showToast(`Próximo repaso de "${card.word}": ${nextSm2.nextReviewDate}`, 'success');
   } catch (error) {
     showToast(`Error guardando repaso: ${error.message}`, 'error');
   }

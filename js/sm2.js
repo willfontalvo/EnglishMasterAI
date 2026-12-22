@@ -1,17 +1,15 @@
 /**
- * Algoritmo de Repetición Espaciada SuperMemo-2 (SM-2)
+ * Algoritmo de Repetición Espaciada estilo Anki (SM-2 mejorado).
+ *
  * Calificaciones soportadas:
- *  - 1: Otra vez (olvido total)
- *  - 3: Difícil (recordado con esfuerzo)
- *  - 4: Bien (recordado correctamente)
- *  - 5: Fácil (recordado sin esfuerzo)
+ *  - 1 (Muy difícil / Otra vez): Reintenta en esta misma sesión (1 min).
+ *  - 3 (Difícil): Si es nueva o repetida hoy, vuelve en 5 min -> 3 min -> 1 min
+ *                 (cada vez más cerca según las veces repetidas en el día).
+ *                 Si ya es madura, programa un intervalo corto (menor que Bien).
+ *  - 4 (Bien): 1 día -> 3 días -> intervalo * efactor.
+ *  - 5 (Fácil): 4 días -> 7 días -> intervalo * efactor * 1.3 (siempre más días que Bien).
  */
 
-/**
- * Devuelve la fecha local actual en formato YYYY-MM-DD (evita desfases de zona horaria UTC).
- * @param {Date} [date=new Date()]
- * @returns {string}
- */
 export function getLocalDateString(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -19,22 +17,12 @@ export function getLocalDateString(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-/**
- * Suma `days` días a una fecha local y retorna YYYY-MM-DD.
- * @param {number} days
- * @param {Date} [baseDate=new Date()]
- * @returns {string}
- */
 export function addDaysToLocalDate(days, baseDate = new Date()) {
   const target = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
   target.setDate(target.getDate() + days);
   return getLocalDateString(target);
 }
 
-/**
- * Estado SM-2 inicial para una palabra recién generada.
- * Queda lista para repasar hoy mismo (`nextReviewDate = hoy`).
- */
 export function createInitialSm2() {
   return {
     interval: 0,
@@ -45,12 +33,18 @@ export function createInitialSm2() {
 }
 
 /**
- * Recalcula los parámetros SM-2 según la calificación del usuario.
+ * Recalcula los parámetros SM-2 estilo Anki.
  * @param {{ interval: number, repetition: number, efactor: number, nextReviewDate: string }} currentSm2
  * @param {1 | 3 | 4 | 5} quality
- * @returns {{ interval: number, repetition: number, efactor: number, nextReviewDate: string }}
+ * @param {number} [sessionRepeats=0] Número de veces que la tarjeta ya se repitió hoy en esta sesión
+ * @returns {{
+ *   sm2: { interval: number, repetition: number, efactor: number, nextReviewDate: string },
+ *   requeueInSession: boolean,
+ *   label: string,
+ *   delayMinutes: number
+ * }}
  */
-export function calculateSm2(currentSm2, quality) {
+export function calculateAnkiSm2(currentSm2, quality, sessionRepeats = 0) {
   const q = Number(quality);
   if (![1, 3, 4, 5].includes(q)) {
     throw new Error(`Calificación SM-2 inválida: ${quality}`);
@@ -59,47 +53,95 @@ export function calculateSm2(currentSm2, quality) {
   let interval = Number(currentSm2?.interval ?? 0);
   let repetition = Number(currentSm2?.repetition ?? 0);
   let efactor = Number(currentSm2?.efactor ?? 2.5);
+  const repeats = Math.max(0, Number(sessionRepeats) || 0);
 
-  if (q < 3) {
+  let requeueInSession = false;
+  let delayMinutes = 0;
+  let label = '';
+
+  if (q === 1) {
+    // Muy difícil: siempre repite en esta misma sesión (1 min)
     repetition = 0;
-    interval = 1;
-  } else {
+    interval = 0;
+    efactor = Math.max(1.3, efactor - 0.2);
+    requeueInSession = true;
+    delayMinutes = 1;
+    label = '1 min';
+  } else if (q === 3) {
+    // Difícil: si es nueva/en aprendizaje o ya se repitió hoy, vuelve cada vez más cerca en esta sesión
+    efactor = Math.max(1.3, efactor - 0.14);
+    if (repetition === 0 || interval === 0 || repeats > 0) {
+      requeueInSession = true;
+      // 1ra vez: 5 min, 2da vez: 3 min, 3ra+ vez: 1 min (cada vez más cerca)
+      delayMinutes = repeats === 0 ? 5 : repeats === 1 ? 3 : 1;
+      interval = 0;
+      label = `${delayMinutes} min`;
+    } else {
+      // Tarjeta madura: intervalo corto (menor que Bien)
+      interval = Math.max(1, Math.round(interval * 1.2));
+      repetition += 1;
+      label = formatDays(interval);
+    }
+  } else if (q === 4) {
+    // Bien
     if (repetition === 0) {
       interval = 1;
     } else if (repetition === 1) {
-      interval = 6;
+      interval = 3;
     } else {
-      interval = Math.round(interval * efactor);
+      interval = Math.max(interval + 1, Math.round(interval * efactor));
     }
     repetition += 1;
+    label = formatDays(interval);
+  } else if (q === 5) {
+    // Fácil: siempre varios días más que Bien
+    efactor = Math.min(3.5, efactor + 0.15);
+    if (repetition === 0) {
+      interval = 4;
+    } else if (repetition === 1) {
+      interval = 7;
+    } else {
+      const goodInterval = Math.max(interval + 1, Math.round(interval * efactor));
+      interval = Math.max(goodInterval + 2, Math.round(interval * efactor * 1.3));
+    }
+    repetition += 1;
+    label = formatDays(interval);
   }
 
-  // Ajuste de facilidad (E-Factor) según fórmula SM-2
-  efactor = efactor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
-  if (efactor < 1.3) {
-    efactor = 1.3;
-  }
   efactor = Math.round(efactor * 100) / 100;
 
   return {
-    interval,
-    repetition,
-    efactor,
-    nextReviewDate: addDaysToLocalDate(interval),
+    sm2: {
+      interval,
+      repetition,
+      efactor,
+      nextReviewDate: requeueInSession ? getLocalDateString() : addDaysToLocalDate(interval),
+    },
+    requeueInSession,
+    delayMinutes,
+    label,
   };
 }
 
 /**
- * Devuelve una vista previa del intervalo en días para cada botón de calificación.
- * @param {{ interval: number, repetition: number, efactor: number, nextReviewDate: string }} currentSm2
- * @returns {{ 1: string, 3: string, 4: string, 5: string }}
+ * Compatibilidad directa para obtener solo el objeto SM-2.
  */
-export function previewSm2Intervals(currentSm2) {
-  const formatDays = (days) => (days === 1 ? '1 día' : `${days} días`);
+export function calculateSm2(currentSm2, quality, sessionRepeats = 0) {
+  return calculateAnkiSm2(currentSm2, quality, sessionRepeats).sm2;
+}
+
+/**
+ * Devuelve la etiqueta exacta del próximo repaso para cada botón (ej. "1 min", "5 min", "1 día", "4 días").
+ */
+export function previewSm2Intervals(currentSm2, sessionRepeats = 0) {
   return {
-    1: formatDays(calculateSm2(currentSm2, 1).interval),
-    3: formatDays(calculateSm2(currentSm2, 3).interval),
-    4: formatDays(calculateSm2(currentSm2, 4).interval),
-    5: formatDays(calculateSm2(currentSm2, 5).interval),
+    1: calculateAnkiSm2(currentSm2, 1, sessionRepeats).label,
+    3: calculateAnkiSm2(currentSm2, 3, sessionRepeats).label,
+    4: calculateAnkiSm2(currentSm2, 4, sessionRepeats).label,
+    5: calculateAnkiSm2(currentSm2, 5, sessionRepeats).label,
   };
+}
+
+function formatDays(days) {
+  return days === 1 ? '1 día' : `${days} días`;
 }

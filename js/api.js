@@ -132,3 +132,32 @@ export async function requestMediaRecommendations({
 
   return data.mediaRecommendations;
 }
+
+/**
+ * 6. Solicita un tema de monólogo escrito en inglés.
+ */
+export async function requestMonologuePrompt({ userEmail, profile, lessonWords = [] }) {
+  const data = await postToProxy({
+    action: 'generate_monologue_prompt',
+    userEmail,
+    profile,
+    lessonWords,
+  });
+
+  return data.monologuePrompt;
+}
+
+/**
+ * 7. Envía el monólogo escrito del usuario para calificación de gramática.
+ */
+export async function requestGradeMonologue({ userEmail, profile, topic, userTextEn }) {
+  const data = await postToProxy({
+    action: 'grade_monologue',
+    userEmail,
+    profile,
+    topic,
+    userTextEn,
+  });
+
+  return data.evaluation;
+}

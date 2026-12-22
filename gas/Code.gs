@@ -80,6 +80,12 @@ function doPost(e) {
     if (action === 'recommend_media') {
       return handleRecommendMedia(apiKey, model, payload);
     }
+    if (action === 'generate_monologue_prompt') {
+      return handleGenerateMonologuePrompt(apiKey, model, payload);
+    }
+    if (action === 'grade_monologue') {
+      return handleGradeMonologue(apiKey, model, payload);
+    }
 
     return handleGenerateVocabulary(apiKey, model, payload);
   } catch (error) {
@@ -545,6 +551,110 @@ function handleRecommendMedia(apiKey, model, payload) {
   return buildJsonResponse({
     ok: true,
     mediaRecommendations: parsed,
+  });
+}
+
+/**
+ * 6. Genera un tema práctico de monólogo escrito en inglés adaptado al nivel y lección.
+ */
+function handleGenerateMonologuePrompt(apiKey, model, payload) {
+  var profile = payload.profile || {};
+  var level = String(profile.englishLevel || 'A1').trim();
+  var professions =
+    Array.isArray(profile.professions) && profile.professions.length > 0
+      ? profile.professions.join(', ')
+      : 'Vida cotidiana';
+  var routine = String(profile.dailyRoutine || 'Rutina cotidiana').trim();
+  var lessonWords = Array.isArray(payload.lessonWords) ? payload.lessonWords.slice(0, 10) : [];
+
+  var prompt = [
+    'Eres un profesor cercano de inglés para hispanohablantes (nivel ' + level + ').',
+    'Propón UN tema práctico y entretenido para que el estudiante escriba un MONÓLOGO CORTO EN INGLÉS (entre 3 y 6 oraciones).',
+    '- Profesiones / intereses: ' + professions,
+    '- Rutina: ' + routine,
+    '- Palabras recientes para practicar (incluye 3 o 4 como sugerencia): ' + (lessonWords.join(', ') || 'vocabulario diario'),
+    '',
+    'Devuelve JSON estricto con:',
+    '- "titleEs": título atractivo del monólogo en español.',
+    '- "instructionsEs": consigna clara en español explicando sobre qué escribir (3-6 oraciones en inglés).',
+    '- "suggestedWords": arreglo de 4 palabras o frases cortas en inglés sugeridas para usar.',
+    '- "starterEn": una frase de inicio opcional en inglés para ayudarle a arrancar (ej. "Today I...").',
+  ].join('\n');
+
+  var schema = {
+    type: 'OBJECT',
+    properties: {
+      titleEs: { type: 'STRING' },
+      instructionsEs: { type: 'STRING' },
+      suggestedWords: { type: 'ARRAY', items: { type: 'STRING' } },
+      starterEn: { type: 'STRING' },
+    },
+    required: ['titleEs', 'instructionsEs', 'suggestedWords', 'starterEn'],
+  };
+
+  var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.85);
+  return buildJsonResponse({
+    ok: true,
+    monologuePrompt: parsed,
+  });
+}
+
+/**
+ * 7. Califica la gramática, vocabulario y naturalidad del monólogo escrito por el usuario.
+ */
+function handleGradeMonologue(apiKey, model, payload) {
+  var profile = payload.profile || {};
+  var level = String(profile.englishLevel || 'A1').trim();
+  var topic = String(payload.topic || 'Monólogo libre').trim();
+  var userTextEn = String(payload.userTextEn || '').trim();
+
+  if (!userTextEn) {
+    return buildJsonResponse({ ok: false, error: 'Escribe tu monólogo en inglés antes de calificarlo.' });
+  }
+
+  var prompt = [
+    'Eres un profesor paciente y experto en gramática inglesa evaluando el monólogo de un estudiante hispanohablante (nivel ' + level + ').',
+    'Tema del monólogo: ' + topic,
+    'Texto escrito por el estudiante:',
+    '"""',
+    userTextEn,
+    '"""',
+    '',
+    'Evalúa con amabilidad y claridad en JSON estricto:',
+    '- "score": puntaje entero de 0 a 100 según gramática, coherencia y nivel ' + level + '.',
+    '- "correctedTextEn": versión corregida y natural en inglés del monólogo completo del estudiante.',
+    '- "strengthsEs": qué hizo bien el estudiante (1-2 frases en español).',
+    '- "mistakes": arreglo de errores concretos encontrados (puede estar vacío si está perfecto). Cada error tiene: "original" (fragmento con error), "correction" (forma correcta en inglés) y "explanationEs" (explicación clara y sencilla en español).',
+    '- "tipEs": 1 consejo práctico de gramática para mejorar su próximo monólogo.',
+  ].join('\n');
+
+  var schema = {
+    type: 'OBJECT',
+    properties: {
+      score: { type: 'INTEGER' },
+      correctedTextEn: { type: 'STRING' },
+      strengthsEs: { type: 'STRING' },
+      mistakes: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            original: { type: 'STRING' },
+            correction: { type: 'STRING' },
+            explanationEs: { type: 'STRING' },
+          },
+          required: ['original', 'correction', 'explanationEs'],
+        },
+      },
+      tipEs: { type: 'STRING' },
+    },
+    required: ['score', 'correctedTextEn', 'strengthsEs', 'mistakes', 'tipEs'],
+  };
+
+  var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.4);
+  return buildJsonResponse({
+    ok: true,
+    evaluation: parsed,
   });
 }
 
