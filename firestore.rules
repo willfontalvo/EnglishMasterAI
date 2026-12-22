@@ -1,0 +1,232 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// 1. Document: users/{userId}/profile/settings
+//    Document ID: settings (singleton profile document per user)
+//    Fields:
+//      - name: string (required, 1..100 chars) - user display name
+//      - englishLevel: string (required, enum: 'A1' | 'A2' | 'B1') - CEFR level
+//      - professions: list<string> (required, 0..10 items, each 1..100 chars) - user's professions/topics
+//      - dailyRoutine: string (required, 0..1000 chars) - user's daily routine context
+//      - dailyGoal: map (required) - daily generation targets:
+//          - irregularVerbs: int (required, 0..10)
+//          - regularVerbs: int (required, 0..10)
+//          - nouns: int (required, 0..10)
+//      - updatedAt: timestamp (optional) - last profile update timestamp
+//
+// 2. Collection: users/{userId}/vocabulary/{wordId}
+//    Document ID: auto-generated or deterministic word ID
+//    Fields:
+//      - word: string (required, 1..100 chars, IMMUTABLE) - English word or expression
+//      - type: string (required, enum: 'irregular_verb' | 'regular_verb' | 'noun' | 'expression')
+//      - forms: null | map (optional/nullable) - verb conjugations when applicable:
+//          - base: string (required, 1..100 chars)
+//          - past: string (required, 1..100 chars)
+//          - participle: string (required, 1..100 chars)
+//      - translation: string (required, 1..200 chars) - Spanish translation
+//      - phonetic: string (required, 0..100 chars) - IPA/phonetic guide
+//      - exampleContext: string (required, 1..500 chars) - contextual English example sentence
+//      - exampleTranslation: string (required, 1..500 chars) - Spanish translation of example
+//      - sm2: map (required) - SuperMemo-2 spaced repetition state:
+//          - interval: number (required, 0..36500) - days until next review
+//          - repetition: int (required, 0..10000) - consecutive successful reviews
+//          - efactor: number (required, 1.3..100.0) - easiness factor
+//          - nextReviewDate: string (required, exact 10 chars, YYYY-MM-DD) - next scheduled review date
+//      - createdAt: timestamp (required, IMMUTABLE) - creation timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path scoped by userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that the document contains only the allowed top-level fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that all required top-level fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a string value's type and length bounds
+    function isStringBetween(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate an integer value within inclusive bounds
+    function isIntBetween(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    // Validate a YYYY-MM-DD calendar date string (format check only)
+    function isValidDateYMD(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$');
+    }
+
+    // Validate an element of the professions list if present at index idx
+    function isValidProfessionItem(list, idx) {
+      return list.size() <= idx || isStringBetween(list[idx], 1, 100);
+    }
+
+    // Validate the professions list (max 10 items, each a bounded string)
+    function isValidProfessionsList(list) {
+      return list is list &&
+        list.size() <= 10 &&
+        isValidProfessionItem(list, 0) &&
+        isValidProfessionItem(list, 1) &&
+        isValidProfessionItem(list, 2) &&
+        isValidProfessionItem(list, 3) &&
+        isValidProfessionItem(list, 4) &&
+        isValidProfessionItem(list, 5) &&
+        isValidProfessionItem(list, 6) &&
+        isValidProfessionItem(list, 7) &&
+        isValidProfessionItem(list, 8) &&
+        isValidProfessionItem(list, 9);
+    }
+
+    // Validate the dailyGoal nested map
+    function isValidDailyGoal(goal) {
+      return goal is map &&
+        goal.keys().hasOnly(['irregularVerbs', 'regularVerbs', 'nouns']) &&
+        goal.keys().hasAll(['irregularVerbs', 'regularVerbs', 'nouns']) &&
+        isIntBetween(goal.irregularVerbs, 0, 10) &&
+        isIntBetween(goal.regularVerbs, 0, 10) &&
+        isIntBetween(goal.nouns, 0, 10);
+    }
+
+    // Validate the verb forms nested map (when non-null)
+    function isValidVerbForms(forms) {
+      return forms is map &&
+        forms.keys().hasOnly(['base', 'past', 'participle']) &&
+        forms.keys().hasAll(['base', 'past', 'participle']) &&
+        isStringBetween(forms.base, 1, 100) &&
+        isStringBetween(forms.past, 1, 100) &&
+        isStringBetween(forms.participle, 1, 100);
+    }
+
+    // Validate the SM-2 spaced repetition nested map
+    function isValidSm2(sm2) {
+      return sm2 is map &&
+        sm2.keys().hasOnly(['interval', 'repetition', 'efactor', 'nextReviewDate']) &&
+        sm2.keys().hasAll(['interval', 'repetition', 'efactor', 'nextReviewDate']) &&
+        sm2.interval is number && sm2.interval >= 0 && sm2.interval <= 36500 &&
+        isIntBetween(sm2.repetition, 0, 10000) &&
+        sm2.efactor is number && sm2.efactor >= 1.3 && sm2.efactor <= 100.0 &&
+        isValidDateYMD(sm2.nextReviewDate);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidProfileSettings(data) {
+      return hasOnlyAllowedFields([
+          'name',
+          'englishLevel',
+          'professions',
+          'dailyRoutine',
+          'dailyGoal',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'name',
+          'englishLevel',
+          'professions',
+          'dailyRoutine',
+          'dailyGoal'
+        ]) &&
+        isStringBetween(data.name, 1, 100) &&
+        data.englishLevel in ['A1', 'A2', 'B1'] &&
+        isValidProfessionsList(data.professions) &&
+        isStringBetween(data.dailyRoutine, 0, 1000) &&
+        isValidDailyGoal(data.dailyGoal) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidVocabularyWord(data) {
+      return hasOnlyAllowedFields([
+          'word',
+          'type',
+          'forms',
+          'translation',
+          'phonetic',
+          'exampleContext',
+          'exampleTranslation',
+          'sm2',
+          'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'word',
+          'type',
+          'translation',
+          'phonetic',
+          'exampleContext',
+          'exampleTranslation',
+          'sm2',
+          'createdAt'
+        ]) &&
+        isStringBetween(data.word, 1, 100) &&
+        data.type in ['irregular_verb', 'regular_verb', 'noun', 'expression'] &&
+        (!('forms' in data) || data.forms == null || isValidVerbForms(data.forms)) &&
+        isStringBetween(data.translation, 1, 200) &&
+        isStringBetween(data.phonetic, 0, 100) &&
+        isStringBetween(data.exampleContext, 1, 500) &&
+        isStringBetween(data.exampleTranslation, 1, 500) &&
+        isValidSm2(data.sm2) &&
+        data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profile settings (single document per user)
+    match /users/{userId}/profile/settings {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidProfileSettings(request.resource.data);
+      allow update: if isOwner(userId) && isValidProfileSettings(request.resource.data);
+    }
+
+    // User personal vocabulary collection with SM-2 tracking
+    match /users/{userId}/vocabulary/{wordId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidVocabularyWord(request.resource.data);
+      allow update: if isOwner(userId) &&
+        isValidVocabularyWord(request.resource.data) &&
+        areImmutableFieldsUnchanged(['word', 'createdAt']);
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
