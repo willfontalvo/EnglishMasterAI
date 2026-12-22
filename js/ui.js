@@ -24,19 +24,19 @@ import { calculateSm2, previewSm2Intervals } from './sm2.js';
 const TYPE_META = {
   irregular_verb: {
     label: 'Verbo irregular',
-    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   regular_verb: {
     label: 'Verbo regular',
-    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
   },
   noun: {
     label: 'Sustantivo',
-    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   expression: {
     label: 'Oración / Expresión',
-    badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
 };
 
@@ -80,7 +80,17 @@ const el = {
 
   headerUserName: document.getElementById('header-user-name'),
   headerUserLevel: document.getElementById('header-user-level'),
+  sidebarAvatar: document.getElementById('sidebar-avatar'),
+  greetingTitle: document.getElementById('greeting-title'),
+  greetingLevelPill: document.getElementById('greeting-level-pill'),
+  progressRingArc: document.getElementById('progress-ring-arc'),
+  progressRingPct: document.getElementById('progress-ring-pct'),
+  progressRingCaption: document.getElementById('progress-ring-caption'),
+  themeToggleBtn: document.getElementById('theme-toggle-btn'),
+  themeToggleLabel: document.getElementById('theme-toggle-label'),
+  themeToggleIcon: document.getElementById('theme-toggle-icon'),
   logoutBtn: document.getElementById('logout-btn'),
+  mobileLogoutBtn: document.getElementById('mobile-logout-btn'),
 
   navButtons: document.querySelectorAll('[data-tab-target]'),
   dueNavBadges: document.querySelectorAll('[data-due-badge]'),
@@ -141,6 +151,7 @@ const el = {
 
 // --- Inicialización ---
 function init() {
+  initSidebarTheme();
   renderConfigBanner();
   initSpeechVoices();
   bindEvents();
@@ -235,9 +246,17 @@ function bindEvents() {
     }
   });
 
-  el.logoutBtn.addEventListener('click', async () => {
+  const handleLogout = async () => {
     await logoutUser();
     showToast('Sesión cerrada.', 'info');
+  };
+  el.logoutBtn.addEventListener('click', handleLogout);
+  el.mobileLogoutBtn?.addEventListener('click', handleLogout);
+
+  el.themeToggleBtn?.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-sidebar-theme') || 'dark';
+    const next = current === 'dark' ? 'light' : 'dark';
+    applySidebarTheme(next);
   });
 
   el.navButtons.forEach((btn) => {
@@ -383,20 +402,70 @@ function switchTab(tabName) {
   });
 }
 
+function initSidebarTheme() {
+  const saved = localStorage.getItem('vocab_sidebar_theme') || 'dark';
+  applySidebarTheme(saved);
+}
+
+function applySidebarTheme(theme) {
+  document.documentElement.setAttribute('data-sidebar-theme', theme);
+  localStorage.setItem('vocab_sidebar_theme', theme);
+  if (el.themeToggleLabel && el.themeToggleIcon) {
+    if (theme === 'dark') {
+      el.themeToggleLabel.textContent = 'Cambiar a menú claro';
+      el.themeToggleIcon.textContent = '☀️';
+    } else {
+      el.themeToggleLabel.textContent = 'Cambiar a menú oscuro';
+      el.themeToggleIcon.textContent = '🌙';
+    }
+  }
+}
+
 function renderHeader() {
   const displayName = state.profile?.name || state.user?.email?.split('@')[0] || 'Usuario';
+  const level = state.profile?.englishLevel || 'A1';
+  const levelLabelMap = { A1: 'Principiante A1', A2: 'Básico A2', B1: 'Intermedio B1' };
+
   el.headerUserName.textContent = displayName;
-  el.headerUserLevel.textContent = `Nivel ${state.profile?.englishLevel || 'A1'}`;
+  el.headerUserLevel.textContent = `Nivel ${level}`;
+  if (el.sidebarAvatar) {
+    el.sidebarAvatar.textContent = displayName.charAt(0).toUpperCase();
+  }
+  if (el.greetingTitle) {
+    el.greetingTitle.textContent = `¡Hola, ${displayName}! 👋`;
+  }
+  if (el.greetingLevelPill) {
+    el.greetingLevelPill.textContent = levelLabelMap[level] || `Nivel ${level}`;
+  }
 }
 
 function renderStats() {
   const total = state.allWords.length;
   const due = state.dueWords.length;
   const mastered = state.allWords.filter((w) => (w.sm2?.interval || 0) >= 21).length;
+  const reviewedTodayOrUpToDate = total > 0 ? Math.max(0, total - due) : 0;
+  const pct = total > 0 ? Math.round((reviewedTodayOrUpToDate / total) * 100) : 0;
 
   el.statTotal.textContent = String(total);
   el.statDue.textContent = String(due);
   el.statMastered.textContent = String(mastered);
+
+  // Actualizar anillo circular de progreso
+  if (el.progressRingArc && el.progressRingPct) {
+    const circumference = 251.2;
+    const offset = circumference - (pct / 100) * circumference;
+    el.progressRingArc.style.strokeDashoffset = String(offset);
+    el.progressRingPct.textContent = `${pct}%`;
+  }
+  if (el.progressRingCaption) {
+    const level = state.profile?.englishLevel || 'A1';
+    el.progressRingCaption.textContent =
+      total === 0
+        ? `Nivel actual: ${level} · Empieza tu primera sesión`
+        : due === 0
+          ? `Nivel actual: ${level} · ¡Al día con tus repasos!`
+          : `Nivel actual: ${level} · ${due} pendiente(s) por repasar`;
+  }
 
   el.dueNavBadges.forEach((badge) => {
     if (due > 0) {
@@ -433,11 +502,11 @@ function renderTodaySection() {
     el.todayStudyBar.classList.add('hidden');
     el.todayListWrapper.classList.add('hidden');
     el.todayAnkiContainer.innerHTML = `
-      <div class="rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/40 p-6 text-center">
-        <p class="text-sm text-slate-400">
-          Pulsa <strong class="text-sky-300">Hacerme preguntas de hoy</strong> para contarme en español
-          sobre tu día y recibir <strong class="text-violet-300">oraciones cotidianas</strong> +
-          <strong class="text-sky-300">vocabulario clave</strong> tarjeta por tarjeta.
+      <div class="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center">
+        <p class="text-sm text-slate-500">
+          Pulsa <strong class="text-indigo-600">Hacerme preguntas de hoy</strong> para contarme en español
+          sobre tu día y recibir <strong class="text-indigo-600">oraciones cotidianas</strong> +
+          <strong class="text-slate-800">vocabulario clave</strong> tarjeta por tarjeta.
         </p>
       </div>
     `;
@@ -482,12 +551,12 @@ function renderTodaySection() {
     el.todayStudyProgress.textContent = `Completado (${deck.length} de ${deck.length})`;
     el.todayAnkiContainer.innerHTML = `
       <div class="vocab-card rounded-2xl p-7 text-center space-y-4">
-        <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-2xl">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center text-2xl font-bold">
           ✓
         </div>
         <div>
-          <h3 class="text-lg font-bold text-white">¡Sesión de hoy completada!</h3>
-          <p class="mt-1.5 text-sm text-slate-400">
+          <h3 class="text-lg font-bold text-slate-900">¡Sesión de hoy completada!</h3>
+          <p class="mt-1.5 text-sm text-slate-500">
             Entendiste las ${deck.length} tarjetas de hoy. Ya están guardadas en tu biblioteca y listas para tu repaso SM-2.
           </p>
         </div>
@@ -495,14 +564,14 @@ function renderTodaySection() {
           <button
             id="restart-today-study-btn"
             type="button"
-            class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-medium text-slate-200 transition"
+            class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-700 transition"
           >
             Repasar esta sesión otra vez
           </button>
           <button
             id="go-sm2-review-btn"
             type="button"
-            class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-semibold transition"
+            class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold"
           >
             Ir a Repaso SM-2
           </button>
@@ -526,8 +595,8 @@ function renderTodaySection() {
   el.todayStudyProgress.textContent = `Tarjeta ${state.studyIndex + 1} de ${deck.length}`;
 
   el.todayAnkiContainer.innerHTML = `
-    <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-      <div class="h-full bg-emerald-400 transition-all duration-300" style="width: ${pct}%"></div>
+    <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+      <div class="h-full bg-indigo-600 transition-all duration-300" style="width: ${pct}%"></div>
     </div>
 
     ${renderVocabCardHtml(currentItem, true)}
@@ -537,14 +606,14 @@ function renderTodaySection() {
         id="today-prev-btn"
         type="button"
         ${state.studyIndex === 0 ? 'disabled' : ''}
-        class="px-4 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition ${state.studyIndex === 0 ? 'opacity-40 cursor-not-allowed' : ''}"
+        class="px-4 py-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-sm font-semibold transition ${state.studyIndex === 0 ? 'opacity-40 cursor-not-allowed' : ''}"
       >
         ← Anterior
       </button>
       <button
         id="today-understood-btn"
         type="button"
-        class="flex-1 py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
+        class="btn-brand flex-1 py-3.5 px-4 rounded-xl font-semibold text-sm"
       >
         ${state.studyIndex + 1 === deck.length ? 'Sí, la entendí · Finalizar sesión ✓' : 'Sí, la entendí → Siguiente'}
       </button>
@@ -617,8 +686,8 @@ function renderDailyQuestionsPanel() {
   el.dailyQuestionsList.innerHTML = state.dailyQuestions
     .map(
       (q, index) => `
-      <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2">
-        <label for="daily-answer-${index}" class="block text-sm font-medium text-slate-100">
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+        <label for="daily-answer-${index}" class="block text-sm font-semibold text-slate-800">
           ${index + 1}. ${escapeHtml(q)}
         </label>
         <textarea
@@ -627,7 +696,7 @@ function renderDailyQuestionsPanel() {
           rows="2"
           maxlength="300"
           placeholder="Cuéntame brevemente en español..."
-          class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 resize-y"
+          class="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-y"
         ></textarea>
       </div>
     `
@@ -764,32 +833,32 @@ function renderVocabCardHtml(item, showSlowButton = false) {
 
   const formsHtml = item.forms
     ? `
-      <div class="grid grid-cols-3 gap-2 mt-3 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-center">
+      <div class="grid grid-cols-3 gap-2 mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-center">
         <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Base</span>
-          <span class="text-sm font-medium text-slate-100">${escapeHtml(item.forms.base || '-')}</span>
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Base</span>
+          <span class="text-sm font-bold text-slate-800">${escapeHtml(item.forms.base || '-')}</span>
         </div>
         <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Past</span>
-          <span class="text-sm font-medium text-amber-200">${escapeHtml(item.forms.past || '-')}</span>
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Past</span>
+          <span class="text-sm font-bold text-amber-600">${escapeHtml(item.forms.past || '-')}</span>
         </div>
         <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Participle</span>
-          <span class="text-sm font-medium text-sky-200">${escapeHtml(item.forms.participle || '-')}</span>
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Participle</span>
+          <span class="text-sm font-bold text-indigo-600">${escapeHtml(item.forms.participle || '-')}</span>
         </div>
       </div>
     `
     : '';
 
   return `
-    <article class="vocab-card rounded-2xl p-4 sm:p-5">
+    <article class="vocab-card rounded-2xl p-5 sm:p-6">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${meta.badgeClass}">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.badgeClass}">
             ${meta.label}
           </span>
-          <h3 class="mt-2 text-2xl font-bold tracking-tight text-white">${safeWord}</h3>
-          ${safePhonetic ? `<p class="text-sm text-sky-300/90 font-mono mt-0.5">${safePhonetic}</p>` : ''}
+          <h3 class="mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900">${safeWord}</h3>
+          ${safePhonetic ? `<p class="text-sm text-indigo-600 font-mono mt-0.5">${safePhonetic}</p>` : ''}
         </div>
         <div class="flex items-center gap-2 shrink-0">
           ${
@@ -799,7 +868,7 @@ function renderVocabCardHtml(item, showSlowButton = false) {
                   type="button"
                   data-speak-slow="${escapeAttr(item.word)}"
                   title="Escuchar más lento"
-                  class="px-2.5 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition"
+                  class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition"
                 >
                   🐢 Lento
                 </button>
@@ -810,29 +879,29 @@ function renderVocabCardHtml(item, showSlowButton = false) {
             type="button"
             data-speak="${escapeAttr(item.word)}"
             aria-label="Escuchar pronunciación de ${safeWord}"
-            class="w-11 h-11 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 flex items-center justify-center transition"
+            class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition"
           >
             ${speakerIconSvg()}
           </button>
         </div>
       </div>
 
-      <p class="mt-3 text-base font-medium text-emerald-300">${safeTranslation}</p>
+      <p class="mt-3 text-base font-bold text-emerald-600">${safeTranslation}</p>
       ${formsHtml}
 
-      <div class="mt-4 pt-3 border-t border-slate-800/80">
+      <div class="mt-4 pt-3.5 border-t border-slate-100">
         <div class="flex items-start justify-between gap-2">
-          <p class="text-sm text-slate-100 leading-relaxed">"${safeExample}"</p>
+          <p class="text-sm font-medium text-slate-800 leading-relaxed">"${safeExample}"</p>
           <button
             type="button"
             data-speak="${escapeAttr(item.exampleContext)}"
             aria-label="Escuchar ejemplo en inglés"
-            class="shrink-0 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"
+            class="shrink-0 w-8 h-8 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 flex items-center justify-center transition"
           >
             ${speakerIconSvg('w-4 h-4')}
           </button>
         </div>
-        <p class="mt-1 text-xs text-slate-400">${safeExampleEs}</p>
+        <p class="mt-1 text-xs text-slate-500">${safeExampleEs}</p>
       </div>
     </article>
   `;
@@ -843,13 +912,13 @@ function renderReviewSection() {
   if (state.dueWords.length === 0) {
     el.reviewContainer.innerHTML = `
       <div class="vocab-card rounded-2xl p-8 text-center">
-        <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-2xl mb-4">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center text-2xl font-bold mb-4">
           ✓
         </div>
-        <h3 class="text-lg font-semibold text-white">¡Repaso al día!</h3>
-        <p class="mt-2 text-sm text-slate-400">
-          No tienes tarjetas pendientes para hoy. Genera nuevas palabras en la pestaña
-          <strong class="text-sky-300">Hoy</strong> o vuelve mañana.
+        <h3 class="text-lg font-bold text-slate-900">¡Repaso al día!</h3>
+        <p class="mt-2 text-sm text-slate-500">
+          No tienes tarjetas pendientes para hoy. Genera nuevas palabras en
+          <strong class="text-indigo-600">Inicio</strong> o vuelve mañana.
         </p>
       </div>
     `;
@@ -867,47 +936,57 @@ function renderReviewSection() {
 
   const formsHtml = card.forms
     ? `
-      <div class="grid grid-cols-3 gap-2 mt-4 p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-center">
+      <div class="grid grid-cols-3 gap-2 mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
         <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Base</span>
-          <span class="text-sm font-semibold text-slate-100">${escapeHtml(card.forms.base || '-')}</span>
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Base</span>
+          <span class="text-sm font-bold text-slate-800">${escapeHtml(card.forms.base || '-')}</span>
         </div>
         <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Past</span>
-          <span class="text-sm font-semibold text-amber-200">${escapeHtml(card.forms.past || '-')}</span>
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Past</span>
+          <span class="text-sm font-bold text-amber-600">${escapeHtml(card.forms.past || '-')}</span>
         </div>
         <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Participle</span>
-          <span class="text-sm font-semibold text-sky-200">${escapeHtml(card.forms.participle || '-')}</span>
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Participle</span>
+          <span class="text-sm font-bold text-indigo-600">${escapeHtml(card.forms.participle || '-')}</span>
         </div>
       </div>
     `
     : '';
 
   el.reviewContainer.innerHTML = `
-    <div class="flex items-center justify-between text-xs text-slate-400 mb-3 px-1">
+    <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-3 px-1">
       <span>${progressText}</span>
       <span>Repeticiones: ${card.sm2?.repetition ?? 0} · EF: ${card.sm2?.efactor ?? 2.5}</span>
     </div>
 
-    <div class="vocab-card rounded-2xl p-5 sm:p-6">
+    <div class="vocab-card rounded-2xl p-5 sm:p-7">
       <div class="flex items-center justify-between gap-3">
-        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${meta.badgeClass}">
+        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.badgeClass}">
           ${meta.label}
         </span>
-        <button
-          type="button"
-          data-speak="${escapeAttr(card.word)}"
-          aria-label="Escuchar pronunciación"
-          class="w-11 h-11 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 flex items-center justify-center transition"
-        >
-          ${speakerIconSvg()}
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            data-speak-slow="${escapeAttr(card.word)}"
+            title="Escuchar más lento"
+            class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition"
+          >
+            🐢 Lento
+          </button>
+          <button
+            type="button"
+            data-speak="${escapeAttr(card.word)}"
+            aria-label="Escuchar pronunciación"
+            class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition"
+          >
+            ${speakerIconSvg()}
+          </button>
+        </div>
       </div>
 
-      <div class="my-6 text-center">
-        <h2 class="text-3xl sm:text-4xl font-bold tracking-tight text-white">${escapeHtml(card.word)}</h2>
-        ${card.phonetic ? `<p class="mt-2 text-base font-mono text-sky-300/90">${escapeHtml(card.phonetic)}</p>` : ''}
+      <div class="my-7 text-center">
+        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">${escapeHtml(card.word)}</h2>
+        ${card.phonetic ? `<p class="mt-2 text-base font-mono text-indigo-600">${escapeHtml(card.phonetic)}</p>` : ''}
       </div>
 
       ${
@@ -916,49 +995,49 @@ function renderReviewSection() {
             <button
               id="reveal-answer-btn"
               type="button"
-              class="w-full py-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold transition"
+              class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm"
             >
               Mostrar respuesta
             </button>
           `
           : `
-            <div class="border-t border-slate-800 pt-4 space-y-4">
+            <div class="border-t border-slate-100 pt-5 space-y-4">
               <div class="text-center">
-                <p class="text-xl font-semibold text-emerald-300">${escapeHtml(card.translation)}</p>
+                <p class="text-xl font-bold text-emerald-600">${escapeHtml(card.translation)}</p>
               </div>
               ${formsHtml}
-              <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5">
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 <div class="flex items-start justify-between gap-2">
-                  <p class="text-sm text-slate-100 leading-relaxed">"${escapeHtml(card.exampleContext)}"</p>
+                  <p class="text-sm font-medium text-slate-800 leading-relaxed">"${escapeHtml(card.exampleContext)}"</p>
                   <button
                     type="button"
                     data-speak="${escapeAttr(card.exampleContext)}"
                     aria-label="Escuchar oración de ejemplo"
-                    class="shrink-0 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"
+                    class="shrink-0 w-8 h-8 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-slate-600 hover:text-indigo-600 flex items-center justify-center transition"
                   >
                     ${speakerIconSvg('w-4 h-4')}
                   </button>
                 </div>
-                <p class="mt-1.5 text-xs text-slate-400">${escapeHtml(card.exampleTranslation)}</p>
+                <p class="mt-1.5 text-xs text-slate-500">${escapeHtml(card.exampleTranslation)}</p>
               </div>
 
               <div class="pt-2">
-                <p class="text-xs text-center text-slate-400 mb-2.5">¿Qué tan bien la recordaste?</p>
+                <p class="text-xs text-center font-medium text-slate-500 mb-2.5">¿Qué tan bien la recordaste?</p>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <button type="button" data-rate="1" class="py-2.5 px-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 transition">
-                    <span class="block text-sm font-semibold">Otra vez</span>
+                  <button type="button" data-rate="1" class="py-2.5 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 transition">
+                    <span class="block text-sm font-bold">Otra vez</span>
                     <span class="block text-[11px] opacity-80">${previews[1]}</span>
                   </button>
-                  <button type="button" data-rate="3" class="py-2.5 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition">
-                    <span class="block text-sm font-semibold">Difícil</span>
+                  <button type="button" data-rate="3" class="py-2.5 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 transition">
+                    <span class="block text-sm font-bold">Difícil</span>
                     <span class="block text-[11px] opacity-80">${previews[3]}</span>
                   </button>
-                  <button type="button" data-rate="4" class="py-2.5 px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 transition">
-                    <span class="block text-sm font-semibold">Bien</span>
+                  <button type="button" data-rate="4" class="py-2.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 transition">
+                    <span class="block text-sm font-bold">Bien</span>
                     <span class="block text-[11px] opacity-80">${previews[4]}</span>
                   </button>
-                  <button type="button" data-rate="5" class="py-2.5 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 transition">
-                    <span class="block text-sm font-semibold">Fácil</span>
+                  <button type="button" data-rate="5" class="py-2.5 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 transition">
+                    <span class="block text-sm font-bold">Fácil</span>
                     <span class="block text-[11px] opacity-80">${previews[5]}</span>
                   </button>
                 </div>
@@ -1019,7 +1098,7 @@ function renderLibrary() {
 
   if (filtered.length === 0) {
     el.libraryList.innerHTML = `
-      <div class="rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/40 p-6 text-center text-sm text-slate-400">
+      <div class="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center text-sm text-slate-500">
         No se encontraron palabras con ese filtro.
       </div>
     `;
@@ -1034,20 +1113,20 @@ function renderLibrary() {
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <h4 class="text-lg font-bold text-white">${escapeHtml(item.word)}</h4>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border ${meta.badgeClass}">
+                <h4 class="text-lg font-bold text-slate-900">${escapeHtml(item.word)}</h4>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">
                   ${meta.label}
                 </span>
               </div>
-              <p class="text-sm text-emerald-300 mt-0.5">${escapeHtml(item.translation)}</p>
+              <p class="text-sm font-semibold text-emerald-600 mt-0.5">${escapeHtml(item.translation)}</p>
               ${
                 item.forms
-                  ? `<p class="text-xs text-slate-300 mt-1 font-mono">${escapeHtml(item.forms.base)} → ${escapeHtml(item.forms.past)} → ${escapeHtml(item.forms.participle)}</p>`
+                  ? `<p class="text-xs text-slate-600 mt-1 font-mono">${escapeHtml(item.forms.base)} → ${escapeHtml(item.forms.past)} → ${escapeHtml(item.forms.participle)}</p>`
                   : ''
               }
-              <p class="text-xs text-slate-400 mt-1.5">"${escapeHtml(item.exampleContext)}"</p>
-              <p class="text-[11px] text-slate-500 mt-2">
-                Próximo repaso: <span class="text-slate-300">${escapeHtml(item.sm2?.nextReviewDate || '-')}</span>
+              <p class="text-xs text-slate-500 mt-1.5">"${escapeHtml(item.exampleContext)}"</p>
+              <p class="text-[11px] text-slate-400 mt-2">
+                Próximo repaso: <span class="text-slate-700 font-medium">${escapeHtml(item.sm2?.nextReviewDate || '-')}</span>
                 · Intervalo: ${item.sm2?.interval ?? 0}d
               </p>
             </div>
@@ -1056,7 +1135,7 @@ function renderLibrary() {
                 type="button"
                 data-speak="${escapeAttr(item.word)}"
                 aria-label="Escuchar ${escapeHtml(item.word)}"
-                class="w-9 h-9 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 flex items-center justify-center transition"
+                class="w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition"
               >
                 ${speakerIconSvg('w-4 h-4')}
               </button>
@@ -1064,7 +1143,7 @@ function renderLibrary() {
                 type="button"
                 data-delete-word="${escapeAttr(item.id)}"
                 aria-label="Eliminar ${escapeHtml(item.word)}"
-                class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 flex items-center justify-center transition text-xs"
+                class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-400 hover:text-rose-600 flex items-center justify-center transition text-xs"
                 title="Eliminar palabra"
               >
                 ✕
@@ -1252,9 +1331,9 @@ function setButtonLoading(button, isLoading, label) {
 
 function showToast(message, type = 'info') {
   const styles = {
-    success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100',
-    error: 'bg-rose-950/95 border-rose-500/40 text-rose-100',
-    info: 'bg-slate-900/95 border-sky-500/40 text-slate-100',
+    success: 'bg-emerald-600 border-emerald-500 text-white',
+    error: 'bg-rose-600 border-rose-500 text-white',
+    info: 'bg-slate-900 border-slate-700 text-white',
   };
 
   const toast = document.createElement('div');
