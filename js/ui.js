@@ -13,11 +13,12 @@ import {
   getDueVocabulary,
   getExcludeWords,
   getUserProfile,
+  saveGeneratedSentences,
   saveGeneratedWords,
   saveUserProfile,
   updateWordSm2,
 } from './db.js';
-import { requestDailyVocabulary } from './api.js';
+import { requestDailyQuestions, requestDailyVocabulary } from './api.js';
 import { calculateSm2, previewSm2Intervals } from './sm2.js';
 
 const TYPE_META = {
@@ -34,7 +35,7 @@ const TYPE_META = {
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
   },
   expression: {
-    label: 'Expresión',
+    label: 'Oración / Expresión',
     badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
   },
 };
@@ -45,6 +46,9 @@ const state = {
   allWords: [],
   dueWords: [],
   todayGenerated: [],
+  todaySentences: [],
+  dailyTopic: '',
+  dailyQuestions: [],
   activeTab: 'today',
   authMode: 'login',
   reviewIndex: 0,
@@ -52,6 +56,7 @@ const state = {
   librarySearch: '',
   libraryFilter: 'all',
   isGenerating: false,
+  isAskingQuestions: false,
 };
 
 // --- Referencias del DOM ---
@@ -87,8 +92,18 @@ const el = {
   dailyGoalSummary: document.getElementById('daily-goal-summary'),
   profileIncompleteBanner: document.getElementById('profile-incomplete-banner'),
   goProfileFromBannerBtn: document.getElementById('go-profile-from-banner'),
+  customTopicInput: document.getElementById('custom-topic-input'),
+  askQuestionsBtn: document.getElementById('ask-questions-btn'),
   generateBtn: document.getElementById('generate-btn'),
+  dailyQaPanel: document.getElementById('daily-qa-panel'),
+  dailyTopicBadge: document.getElementById('daily-topic-badge'),
+  refreshQuestionsBtn: document.getElementById('refresh-questions-btn'),
+  dailyQuestionsList: document.getElementById('daily-questions-list'),
+  generateFromQaBtn: document.getElementById('generate-from-qa-btn'),
   generateStatus: document.getElementById('generate-status'),
+  todaySentencesSection: document.getElementById('today-sentences-section'),
+  todaySentencesContainer: document.getElementById('today-sentences-container'),
+  todayWordsHeading: document.getElementById('today-words-heading'),
   todayCardsContainer: document.getElementById('today-cards-container'),
 
   reviewContainer: document.getElementById('review-container'),
@@ -141,6 +156,9 @@ function resetState() {
   state.allWords = [];
   state.dueWords = [];
   state.todayGenerated = [];
+  state.todaySentences = [];
+  state.dailyTopic = '';
+  state.dailyQuestions = [];
   state.reviewIndex = 0;
   state.reviewRevealed = false;
 }
@@ -214,7 +232,10 @@ function bindEvents() {
 
   el.goProfileFromBannerBtn.addEventListener('click', () => switchTab('profile'));
 
-  el.generateBtn.addEventListener('click', handleGenerateVocabulary);
+  el.askQuestionsBtn.addEventListener('click', handleAskDailyQuestions);
+  el.refreshQuestionsBtn.addEventListener('click', handleAskDailyQuestions);
+  el.generateFromQaBtn.addEventListener('click', () => handleGenerateVocabulary(true));
+  el.generateBtn.addEventListener('click', () => handleGenerateVocabulary(false));
 
   el.profileForm.addEventListener('submit', handleSaveProfile);
 
@@ -343,13 +364,13 @@ function renderStats() {
   });
 }
 
-// --- Pestaña: Hoy (Generar Vocabulario) ---
+// --- Pestaña: Hoy (Preguntas guiadas + Oraciones + Vocabulario) ---
 function renderTodaySection() {
   const goal = state.profile?.dailyGoal || DEFAULT_PROFILE.dailyGoal;
   const totalGoal =
     Number(goal.irregularVerbs || 0) + Number(goal.regularVerbs || 0) + Number(goal.nouns || 0);
 
-  el.dailyGoalSummary.textContent = `${goal.irregularVerbs} irregulares · ${goal.regularVerbs} regulares · ${goal.nouns} sustantivos (${totalGoal} palabras)`;
+  el.dailyGoalSummary.textContent = `${goal.irregularVerbs} irregulares · ${goal.regularVerbs} regulares · ${goal.nouns} sustantivos (${totalGoal} palabras) + 4 oraciones cotidianas`;
 
   const isProfileComplete =
     Boolean(state.profile?.name) &&
@@ -358,22 +379,113 @@ function renderTodaySection() {
 
   el.profileIncompleteBanner.classList.toggle('hidden', isProfileComplete);
 
-  if (state.todayGenerated.length === 0) {
+  // Renderizar sesión de oraciones cotidianas si hay resultados
+  if (state.todaySentences.length > 0) {
+    el.todaySentencesSection.classList.remove('hidden');
+    el.todaySentencesContainer.innerHTML = state.todaySentences
+      .map((item) => renderVocabCardHtml(item))
+      .join('');
+  } else {
+    el.todaySentencesSection.classList.add('hidden');
+    el.todaySentencesContainer.innerHTML = '';
+  }
+
+  // Renderizar palabras clave de hoy
+  if (state.todayGenerated.length === 0 && state.todaySentences.length === 0) {
+    el.todayWordsHeading.classList.add('hidden');
     el.todayCardsContainer.innerHTML = `
       <div class="rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/40 p-6 text-center">
         <p class="text-sm text-slate-400">
-          Pulsa <strong class="text-sky-300">Generar Vocabulario de Hoy</strong> para recibir palabras
-          100% nuevas adaptadas a tu profesión y rutina diaria.
+          Pulsa <strong class="text-sky-300">Hacerme preguntas de hoy</strong> para contarme en español
+          sobre tu día y recibir <strong class="text-violet-300">oraciones cotidianas</strong> +
+          <strong class="text-sky-300">vocabulario clave</strong> a tu medida.
         </p>
       </div>
     `;
     return;
   }
 
-  el.todayCardsContainer.innerHTML = state.todayGenerated.map((word) => renderVocabCardHtml(word)).join('');
+  if (state.todayGenerated.length > 0) {
+    el.todayWordsHeading.classList.remove('hidden');
+    el.todayCardsContainer.innerHTML = state.todayGenerated
+      .map((word) => renderVocabCardHtml(word))
+      .join('');
+  } else {
+    el.todayWordsHeading.classList.add('hidden');
+    el.todayCardsContainer.innerHTML = '';
+  }
 }
 
-async function handleGenerateVocabulary() {
+async function handleAskDailyQuestions() {
+  if (state.isAskingQuestions || state.isGenerating) return;
+
+  if (!state.profile?.name || !state.profile?.professions?.length) {
+    showToast('Primero completa y guarda tu perfil (nombre y profesiones).', 'error');
+    switchTab('profile');
+    return;
+  }
+
+  state.isAskingQuestions = true;
+  setButtonLoading(el.askQuestionsBtn, true, 'Preparando preguntas...');
+  el.generateStatus.classList.remove('hidden');
+  el.generateStatus.textContent = 'Pensando preguntas cotidianas para tu sesión de hoy...';
+
+  try {
+    const customTopic = el.customTopicInput.value.trim();
+    const { topic, questions } = await requestDailyQuestions({
+      userEmail: state.user.email,
+      profile: {
+        name: state.profile.name,
+        englishLevel: state.profile.englishLevel,
+        professions: state.profile.professions,
+        dailyRoutine: state.profile.dailyRoutine,
+      },
+      customTopic,
+    });
+
+    if (!questions.length) {
+      throw new Error('No se recibieron preguntas. Intenta de nuevo.');
+    }
+
+    state.dailyTopic = topic;
+    state.dailyQuestions = questions;
+    renderDailyQuestionsPanel();
+  } catch (error) {
+    console.error(error);
+    showToast(error.message, 'error');
+  } finally {
+    state.isAskingQuestions = false;
+    el.generateStatus.classList.add('hidden');
+    setButtonLoading(el.askQuestionsBtn, false, 'Hacerme preguntas de hoy');
+  }
+}
+
+function renderDailyQuestionsPanel() {
+  el.dailyTopicBadge.textContent = `Tema: ${state.dailyTopic}`;
+  el.dailyQuestionsList.innerHTML = state.dailyQuestions
+    .map(
+      (q, index) => `
+      <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2">
+        <label for="daily-answer-${index}" class="block text-sm font-medium text-slate-100">
+          ${index + 1}. ${escapeHtml(q)}
+        </label>
+        <textarea
+          id="daily-answer-${index}"
+          data-qa-index="${index}"
+          rows="2"
+          maxlength="300"
+          placeholder="Cuéntame brevemente en español..."
+          class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 resize-y"
+        ></textarea>
+      </div>
+    `
+    )
+    .join('');
+
+  el.dailyQaPanel.classList.remove('hidden');
+}
+
+async function handleGenerateVocabulary(useQaContext = false) {
   if (state.isGenerating) return;
 
   if (!state.profile?.name || !state.profile?.professions?.length) {
@@ -391,16 +503,41 @@ async function handleGenerateVocabulary() {
     return;
   }
 
+  let dailyContext = null;
+  const customTopic = el.customTopicInput.value.trim();
+
+  if (useQaContext && state.dailyQuestions.length > 0) {
+    const qa = state.dailyQuestions.map((question, idx) => {
+      const inputEl = document.getElementById(`daily-answer-${idx}`);
+      return {
+        question,
+        answer: inputEl ? inputEl.value.trim() : '',
+      };
+    });
+    dailyContext = {
+      topic: state.dailyTopic,
+      customTopic,
+      qa,
+    };
+  } else if (customTopic) {
+    dailyContext = {
+      topic: customTopic,
+      customTopic,
+      qa: [],
+    };
+  }
+
   state.isGenerating = true;
-  setButtonLoading(el.generateBtn, true, 'Generando con IA...');
+  setButtonLoading(el.generateBtn, true, 'Generando...');
+  setButtonLoading(el.generateFromQaBtn, true, 'Creando tu sesión...');
   el.generateStatus.classList.remove('hidden');
 
   try {
-    el.generateStatus.textContent = '1/3 Consultando tus palabras guardadas para evitar repeticiones...';
+    el.generateStatus.textContent = '1/3 Consultando tus palabras y frases guardadas para evitar repeticiones...';
     const excludeWords = await getExcludeWords(state.user.uid);
 
-    el.generateStatus.textContent = '2/3 Solicitando vocabulario personalizado a Gemini...';
-    const generated = await requestDailyVocabulary({
+    el.generateStatus.textContent = '2/3 Creando tus oraciones cotidianas y vocabulario con Gemini...';
+    const { words, sentences } = await requestDailyVocabulary({
       userEmail: state.user.email,
       profile: {
         name: state.profile.name,
@@ -410,19 +547,28 @@ async function handleGenerateVocabulary() {
         dailyGoal: state.profile.dailyGoal,
       },
       excludeWords,
+      dailyContext,
+      sentenceCount: 4,
     });
 
     el.generateStatus.textContent = '3/3 Verificando duplicados y guardando en Firestore...';
-    const { saved, skippedCount } = await saveGeneratedWords(state.user.uid, generated);
+    const [wordResult, sentenceResult] = await Promise.all([
+      saveGeneratedWords(state.user.uid, words),
+      saveGeneratedSentences(state.user.uid, sentences),
+    ]);
 
-    if (saved.length === 0) {
+    const totalSaved = wordResult.saved.length + sentenceResult.saved.length;
+    const totalSkipped = wordResult.skippedCount + sentenceResult.skippedCount;
+
+    if (totalSaved === 0) {
       showToast(
-        'Todas las palabras devueltas ya existían en tu vocabulario. Intenta generar nuevamente.',
+        'Todas las palabras y oraciones devueltas ya existían en tu biblioteca. Intenta generar nuevamente.',
         'info'
       );
     } else {
-      state.todayGenerated = [...saved, ...state.todayGenerated];
-      // Refrescar listas globales para que aparezcan en Repaso y Biblioteca
+      state.todayGenerated = [...wordResult.saved, ...state.todayGenerated];
+      state.todaySentences = [...sentenceResult.saved, ...state.todaySentences];
+
       const [allWords, dueWords] = await Promise.all([
         getAllVocabulary(state.user.uid),
         getDueVocabulary(state.user.uid),
@@ -430,13 +576,17 @@ async function handleGenerateVocabulary() {
       state.allWords = allWords;
       state.dueWords = dueWords;
 
+      el.dailyQaPanel.classList.add('hidden');
       renderStats();
       renderTodaySection();
       renderReviewSection();
       renderLibrary();
 
-      const skippedMsg = skippedCount > 0 ? ` (${skippedCount} duplicada(s) descartada(s))` : '';
-      showToast(`¡${saved.length} palabras nuevas guardadas!${skippedMsg}`, 'success');
+      const skippedMsg = totalSkipped > 0 ? ` (${totalSkipped} duplicada(s) descartada(s))` : '';
+      showToast(
+        `¡Sesión lista! ${sentenceResult.saved.length} oraciones + ${wordResult.saved.length} palabras guardadas.${skippedMsg}`,
+        'success'
+      );
     }
   } catch (error) {
     console.error(error);
@@ -444,7 +594,8 @@ async function handleGenerateVocabulary() {
   } finally {
     state.isGenerating = false;
     el.generateStatus.classList.add('hidden');
-    setButtonLoading(el.generateBtn, false, 'Generar Vocabulario de Hoy');
+    setButtonLoading(el.generateBtn, false, 'Generar directo');
+    setButtonLoading(el.generateFromQaBtn, false, 'Generar mi vocabulario y oraciones de hoy');
   }
 }
 
@@ -765,6 +916,7 @@ function renderLibrary() {
         state.allWords = state.allWords.filter((w) => w.id !== wordId);
         state.dueWords = state.dueWords.filter((w) => w.id !== wordId);
         state.todayGenerated = state.todayGenerated.filter((w) => w.id !== wordId);
+        state.todaySentences = state.todaySentences.filter((w) => w.id !== wordId);
         renderStats();
         renderTodaySection();
         renderReviewSection();

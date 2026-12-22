@@ -213,6 +213,40 @@ export async function saveGeneratedWords(uid, rawWords) {
 }
 
 /**
+ * Guarda las oraciones cotidianas generadas en la sesión diaria como documentos
+ * `type: "expression"` en `users/{uid}/vocabulary/{wordId}` para que también
+ * entren en el algoritmo SM-2 y nunca se repitan.
+ * @param {string} uid
+ * @param {Array<object>} rawSentences
+ * @returns {Promise<{ saved: Array<object>, skippedCount: number }>}
+ */
+export async function saveGeneratedSentences(uid, rawSentences) {
+  const mapped = (Array.isArray(rawSentences) ? rawSentences : [])
+    .map((item) => {
+      const english = String(item?.english || '').trim().slice(0, 100);
+      if (!english) return null;
+      const situation = String(item?.situation || '').trim();
+      const rawExEs = String(item?.exampleTranslation || '').trim();
+      const exampleTranslation = situation
+        ? `[${situation}] ${rawExEs}`.slice(0, 500)
+        : rawExEs.slice(0, 500);
+
+      return {
+        word: english,
+        type: 'expression',
+        forms: null,
+        translation: String(item?.spanish || '').trim().slice(0, 200) || 'Sin traducción',
+        phonetic: String(item?.phonetic || '').trim().slice(0, 100),
+        exampleContext: String(item?.exampleContext || english).trim().slice(0, 500),
+        exampleTranslation: exampleTranslation || 'Sin traducción',
+      };
+    })
+    .filter(Boolean);
+
+  return saveGeneratedWords(uid, mapped);
+}
+
+/**
  * Obtiene las tarjetas pendientes de repaso hoy (`sm2.nextReviewDate <= hoy`).
  * @param {string} uid
  * @returns {Promise<Array<object>>}

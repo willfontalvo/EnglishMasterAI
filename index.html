@@ -158,28 +158,96 @@
           </button>
         </div>
 
-        <!-- Tarjeta de generación diaria -->
-        <div class="vocab-card rounded-2xl p-5">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h2 class="text-lg font-bold text-white">Vocabulario de Hoy</h2>
-              <p id="daily-goal-summary" class="text-xs text-slate-400 mt-1">
-                2 irregulares · 1 regular · 2 sustantivos
-              </p>
-            </div>
+        <!-- Tarjeta de sesión guiada (Preguntas en español -> Oraciones + Vocabulario) -->
+        <div class="vocab-card rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Sesión Guiada de Hoy</h2>
+            <p id="daily-goal-summary" class="text-xs text-slate-400 mt-1">
+              2 irregulares · 1 regular · 2 sustantivos + 4 oraciones cotidianas
+            </p>
+          </div>
+
+          <div>
+            <label for="custom-topic-input" class="block text-xs font-medium text-slate-300 mb-1.5">
+              ¿Qué quieres practicar hoy? <span class="text-slate-500">(opcional)</span>
+            </label>
+            <input
+              id="custom-topic-input"
+              type="text"
+              maxlength="160"
+              placeholder="Ej. Pedir el almuerzo, lavar los platos, cambiar de canal, pasar una ronda..."
+              class="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
+            />
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <button
+              id="ask-questions-btn"
+              type="button"
+              class="flex-1 px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-sky-500/20"
+            >
+              Hacerme preguntas de hoy
+            </button>
             <button
               id="generate-btn"
               type="button"
-              class="w-full sm:w-auto px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-sky-500/20"
+              class="sm:w-auto px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm transition"
             >
-              Generar Vocabulario de Hoy
+              Generar directo
             </button>
           </div>
-          <p id="generate-status" class="hidden mt-3 text-xs text-sky-300 animate-pulse"></p>
+
+          <!-- Panel interactivo de preguntas en español -->
+          <div id="daily-qa-panel" class="hidden pt-4 border-t border-slate-800 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <span id="daily-topic-badge" class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-violet-500/15 text-violet-200 border border-violet-500/30">
+                Tema de hoy
+              </span>
+              <button
+                id="refresh-questions-btn"
+                type="button"
+                class="text-xs text-sky-300 hover:text-sky-200 underline underline-offset-2"
+              >
+                Otras preguntas
+              </button>
+            </div>
+
+            <p class="text-xs text-slate-400">
+              Responde en español con tus propias palabras (puedes responder una o todas). Con eso crearé tus oraciones y vocabulario en inglés:
+            </p>
+
+            <div id="daily-questions-list" class="space-y-3"></div>
+
+            <button
+              id="generate-from-qa-btn"
+              type="button"
+              class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
+            >
+              Generar mi vocabulario y oraciones de hoy
+            </button>
+          </div>
+
+          <p id="generate-status" class="hidden text-xs text-sky-300 animate-pulse"></p>
         </div>
 
-        <!-- Tarjetas generadas hoy -->
-        <div id="today-cards-container" class="space-y-3.5"></div>
+        <!-- Sesión de Oraciones Cotidianas generadas hoy -->
+        <div id="today-sentences-section" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold uppercase tracking-wider text-violet-300">
+              Sesión de Oraciones Cotidianas
+            </h3>
+            <span class="text-[11px] text-slate-400">Pulsa el audio y repite en voz alta</span>
+          </div>
+          <div id="today-sentences-container" class="space-y-3"></div>
+        </div>
+
+        <!-- Vocabulario Clave generado hoy -->
+        <div class="space-y-3">
+          <h3 id="today-words-heading" class="hidden text-sm font-semibold uppercase tracking-wider text-sky-300">
+            Vocabulario Clave de Hoy
+          </h3>
+          <div id="today-cards-container" class="space-y-3.5"></div>
+        </div>
       </section>
 
       <!-- PESTAÑA 2: REPASO SM-2 -->

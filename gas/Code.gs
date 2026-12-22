@@ -2,23 +2,18 @@
  * Proxy Seguro en Google Apps Script para Vocabulario Diario IA (Costo $0).
  *
  * CONFIGURACIÓN EN GOOGLE APPS SCRIPT:
- * 1. Ve a Configuración del proyecto -> Propiedades de la secuencia de comandos (Script Properties).
- * 2. Agrega las siguientes propiedades:
+ * 1. Configuración del proyecto -> Propiedades de la secuencia de comandos:
  *    - GEMINI_API_KEY : Tu clave de API de Google AI Studio.
- *    - ALLOWED_EMAILS : Los 2 correos autorizados separados por coma (ej. correo1@gmail.com,correo2@gmail.com).
+ *    - ALLOWED_EMAILS : Los 2 correos autorizados separados por coma.
  *    - GEMINI_MODEL   : (Opcional) Por defecto usa "gemini-3.5-flash-lite".
- * 3. Implementa como Aplicación Web:
- *    - Ejecutar como: Yo (tu cuenta de Google).
- *    - Quién tiene acceso: Cualquier usuario.
- *
- * NOTA CORS PARA GITHUB PAGES:
- * Google Apps Script sirve las respuestas de ContentService con cabeceras CORS válidas
- * cuando el frontend envía el POST con `Content-Type: text/plain;charset=utf-8`
- * (petición CORS simple sin preflight OPTIONS).
+ * 2. Acciones soportadas en POST:
+ *    - action: "get_daily_questions"  -> Genera tema + 3 preguntas cotidianas en español.
+ *    - action: "generate_vocabulary"  -> Genera palabras clave + sesión de oraciones cotidianas.
  */
 
 var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 var MAX_WORDS_PER_REQUEST = 15;
+var DEFAULT_SENTENCE_COUNT = 4;
 
 /**
  * Endpoint GET de comprobación de estado (health check).
@@ -32,7 +27,7 @@ function doGet() {
 }
 
 /**
- * Endpoint POST principal: valida correo autorizado y solicita vocabulario JSON a Gemini.
+ * Endpoint POST principal: valida correo autorizado y enruta la acción solicitada.
  */
 function doPost(e) {
   try {
@@ -72,7 +67,7 @@ function doPost(e) {
       });
     }
 
-    // 1. Validación estricta de lista blanca de correos (solo los 2 usuarios permitidos)
+    // 1. Validación estricta de lista blanca de correos
     var userEmail = String(payload.userEmail || '').trim().toLowerCase();
     var allowedEmails = allowedEmailsRaw
       .split(',')
@@ -88,61 +83,13 @@ function doPost(e) {
       });
     }
 
-    // 2. Validación de perfil y meta diaria
-    var profile = payload.profile || {};
-    var dailyGoal = profile.dailyGoal || {};
-    var irregularVerbs = clampInt(dailyGoal.irregularVerbs, 0, 10, 2);
-    var regularVerbs = clampInt(dailyGoal.regularVerbs, 0, 10, 1);
-    var nouns = clampInt(dailyGoal.nouns, 0, 10, 2);
-    var totalRequested = irregularVerbs + regularVerbs + nouns;
+    var action = String(payload.action || 'generate_vocabulary').trim();
 
-    if (totalRequested <= 0) {
-      return buildJsonResponse({
-        ok: false,
-        error: 'La meta diaria debe solicitar al menos 1 palabra.',
-      });
+    if (action === 'get_daily_questions') {
+      return handleDailyQuestions(apiKey, model, payload);
     }
 
-    if (totalRequested > MAX_WORDS_PER_REQUEST) {
-      return buildJsonResponse({
-        ok: false,
-        error: 'La meta diaria supera el límite máximo permitido (' + MAX_WORDS_PER_REQUEST + ' palabras por solicitud).',
-      });
-    }
-
-    // 3. Sanitizar lista de palabras ya aprendidas para garantizar cero repeticiones
-    var rawExclude = Array.isArray(payload.excludeWords) ? payload.excludeWords : [];
-    var excludeMap = {};
-    var excludeList = [];
-    for (var i = 0; i < rawExclude.length; i++) {
-      var w = String(rawExclude[i] || '').trim().toLowerCase();
-      if (w && !excludeMap[w]) {
-        excludeMap[w] = true;
-        excludeList.push(w);
-      }
-    }
-
-    // 4. Construir prompt personalizado y llamar a Gemini API con Structured Outputs
-    var prompt = buildPrompt(profile, {
-      irregularVerbs: irregularVerbs,
-      regularVerbs: regularVerbs,
-      nouns: nouns,
-      total: totalRequested,
-    }, excludeList);
-
-    var geminiWords = callGeminiStructured(apiKey, model, prompt);
-
-    // 5. Filtro defensivo adicional en backend contra excludeWords
-    var filteredWords = geminiWords.filter(function (item) {
-      var wordKey = String(item.word || '').trim().toLowerCase();
-      var idKey = wordKey.replace(/\s+/g, '_').replace(/[^a-z0-9_-]/g, '');
-      return wordKey && !excludeMap[wordKey] && !excludeMap[idKey];
-    });
-
-    return buildJsonResponse({
-      ok: true,
-      words: filteredWords,
-    });
+    return handleGenerateVocabulary(apiKey, model, payload);
   } catch (error) {
     return buildJsonResponse({
       ok: false,
@@ -152,59 +99,118 @@ function doPost(e) {
 }
 
 /**
- * Construye el prompt adaptado al perfil, profesiones y rutina del usuario.
+ * Acción 1: Genera un tema del día y 3 preguntas cotidianas en español
+ * para que el usuario cuente su día y la IA cree vocabulario y oraciones a la medida.
  */
-function buildPrompt(profile, goal, excludeList) {
+function handleDailyQuestions(apiKey, model, payload) {
+  var profile = payload.profile || {};
   var name = String(profile.name || 'Estudiante').trim();
   var level = String(profile.englishLevel || 'A1').trim();
-  var professions = Array.isArray(profile.professions) && profile.professions.length > 0
-    ? profile.professions.join(', ')
-    : 'Uso diario general';
-  var routine = String(profile.dailyRoutine || 'Rutina cotidiana laboral y personal').trim();
+  var professions =
+    Array.isArray(profile.professions) && profile.professions.length > 0
+      ? profile.professions.join(', ')
+      : 'Vida cotidiana';
+  var routine = String(profile.dailyRoutine || 'Rutina diaria general').trim();
+  var customTopic = String(payload.customTopic || '').trim();
 
-  var excludeBlock =
-    excludeList.length > 0
-      ? excludeList.join(', ')
-      : '(ninguna todavía)';
+  var promptLines = [
+    'Eres un profesor cercano y conversacional de inglés para hispanohablantes.',
+    'Vas a iniciar la sesión diaria de ' + name + ' (nivel ' + level + ').',
+    '- Profesiones / intereses: ' + professions,
+    '- Rutina habitual: ' + routine,
+  ];
 
-  return [
-    'Eres un profesor experto de inglés práctico para hispanohablantes.',
-    'Genera vocabulario diario en inglés ALTAMENTE PERSONALIZADO para este estudiante:',
-    '- Nombre: ' + name,
-    '- Nivel actual de inglés (MCER): ' + level,
-    '- Profesiones / áreas de interés: ' + professions,
-    '- Rutina diaria real: ' + routine,
-    '',
-    'META EXACTA DE HOY (' + goal.total + ' palabras en total):',
-    '- ' + goal.irregularVerbs + ' verbo(s) irregular(es) (type: "irregular_verb")',
-    '- ' + goal.regularVerbs + ' verbo(s) regular(es) (type: "regular_verb")',
-    '- ' + goal.nouns + ' sustantivo(s) práctico(s) o expresión(es) útil(es) (type: "noun" o "expression")',
-    '',
-    'REGLAS ESTRICTAS:',
-    '1. PROHIBIDO REPETIR cualquiera de estas palabras ya aprendidas (ni sus variantes obvias):',
-    excludeBlock,
-    '2. Todas las palabras deben ser 100% útiles para su profesión, entorno técnico/laboral o rutina diaria, y apropiadas para nivel ' + level + '.',
-    '3. En "word", escribe la palabra principal en inglés en forma base (sin artículos "to" ni "a/the").',
-    '4. Si "type" es "irregular_verb" o "regular_verb", incluye obligatoriamente "forms" con { "base", "past", "participle" }.',
-    '5. Si "type" es "noun" o "expression", establece "forms": null.',
-    '6. Incluye pronunciación fonética aproximada en "phonetic" (ej. "/tʃek/" o IPA claro).',
-    '7. En "exampleContext", escribe una oración natural en inglés (nivel ' + level + ') aplicada directamente a su oficio o rutina real.',
-    '8. En "exampleTranslation", escribe la traducción natural al español de esa oración.',
-    '9. Devuelve ÚNICAMENTE el JSON válido según el esquema configurado.',
-  ].join('\n');
+  if (customTopic) {
+    promptLines.push('- Tema específico que el estudiante quiere practicar hoy: "' + customTopic + '"');
+    promptLines.push(
+      'Haz 3 preguntas cortas, naturales y cotidianas en ESPAÑOL enfocadas en ese tema específico para que el estudiante te cuente qué dice o qué hace en esas situaciones.'
+    );
+  } else {
+    promptLines.push(
+      'Propón un tema cotidiano variado para hoy (puede mezclar vida diaria en casa, comida, series/TV, diligencias, familia o su trabajo/rutina) y haz 3 preguntas cortas, naturales y específicas en ESPAÑOL.'
+    );
+    promptLines.push(
+      'Ejemplos del estilo de preguntas que funcionan bien: "¿Qué serie, video o partido viste hoy y qué pasó?", "¿Qué almorzaste o qué te gustaría saber pedir en un restaurante?", "¿Qué hiciste en casa o en tu turno hoy (ej. lavar platos, cambiar de canal, pasar una ronda)?".'
+    );
+  }
+
+  promptLines.push('Devuelve únicamente JSON válido con "topic" (título corto en español) y "questions" (arreglo exacto de 3 preguntas en español).');
+
+  var schema = {
+    type: 'OBJECT',
+    properties: {
+      topic: { type: 'STRING' },
+      questions: {
+        type: 'ARRAY',
+        items: { type: 'STRING' },
+      },
+    },
+    required: ['topic', 'questions'],
+  };
+
+  var parsed = callGeminiJson(apiKey, model, promptLines.join('\n'), schema, 0.85);
+  var questions = Array.isArray(parsed.questions) ? parsed.questions.slice(0, 3) : [];
+
+  return buildJsonResponse({
+    ok: true,
+    topic: String(parsed.topic || 'Tu día en inglés').trim(),
+    questions: questions,
+  });
 }
 
 /**
- * Llama a la API REST de Gemini exigiendo Structured Outputs (application/json).
+ * Acción 2: Genera vocabulario (palabras clave) + sesión de oraciones cotidianas
+ * basadas en el perfil y en las respuestas del usuario.
  */
-function callGeminiStructured(apiKey, model, promptText) {
-  var url =
-    'https://generativelanguage.googleapis.com/v1beta/models/' +
-    encodeURIComponent(model) +
-    ':generateContent?key=' +
-    encodeURIComponent(apiKey);
+function handleGenerateVocabulary(apiKey, model, payload) {
+  var profile = payload.profile || {};
+  var dailyGoal = profile.dailyGoal || {};
+  var irregularVerbs = clampInt(dailyGoal.irregularVerbs, 0, 10, 2);
+  var regularVerbs = clampInt(dailyGoal.regularVerbs, 0, 10, 1);
+  var nouns = clampInt(dailyGoal.nouns, 0, 10, 2);
+  var totalRequested = irregularVerbs + regularVerbs + nouns;
+  var sentenceCount = clampInt(payload.sentenceCount, 0, 6, DEFAULT_SENTENCE_COUNT);
 
-  var responseSchema = {
+  if (totalRequested <= 0 && sentenceCount <= 0) {
+    return buildJsonResponse({
+      ok: false,
+      error: 'Debes solicitar al menos 1 palabra o 1 oración.',
+    });
+  }
+
+  if (totalRequested > MAX_WORDS_PER_REQUEST) {
+    return buildJsonResponse({
+      ok: false,
+      error: 'La meta diaria supera el límite máximo permitido (' + MAX_WORDS_PER_REQUEST + ' palabras por solicitud).',
+    });
+  }
+
+  // Sanitizar lista de exclusión (palabras y oraciones ya guardadas)
+  var rawExclude = Array.isArray(payload.excludeWords) ? payload.excludeWords : [];
+  var excludeMap = {};
+  var excludeList = [];
+  for (var i = 0; i < rawExclude.length; i++) {
+    var w = String(rawExclude[i] || '').trim().toLowerCase();
+    if (w && !excludeMap[w]) {
+      excludeMap[w] = true;
+      excludeList.push(w);
+    }
+  }
+
+  var prompt = buildVocabularyAndSentencesPrompt(
+    profile,
+    {
+      irregularVerbs: irregularVerbs,
+      regularVerbs: regularVerbs,
+      nouns: nouns,
+      total: totalRequested,
+      sentenceCount: sentenceCount,
+    },
+    excludeList,
+    payload.dailyContext || null
+  );
+
+  var schema = {
     type: 'OBJECT',
     properties: {
       words: {
@@ -243,9 +249,138 @@ function callGeminiStructured(apiKey, model, promptText) {
           ],
         },
       },
+      sentences: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            english: { type: 'STRING' },
+            spanish: { type: 'STRING' },
+            phonetic: { type: 'STRING' },
+            situation: { type: 'STRING' },
+            exampleContext: { type: 'STRING' },
+            exampleTranslation: { type: 'STRING' },
+          },
+          required: [
+            'english',
+            'spanish',
+            'phonetic',
+            'situation',
+            'exampleContext',
+            'exampleTranslation',
+          ],
+        },
+      },
     },
-    required: ['words'],
+    required: ['words', 'sentences'],
   };
+
+  var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.7);
+  var rawWords = Array.isArray(parsed.words) ? parsed.words : [];
+  var rawSentences = Array.isArray(parsed.sentences) ? parsed.sentences : [];
+
+  var filteredWords = rawWords.filter(function (item) {
+    var wordKey = String(item.word || '').trim().toLowerCase();
+    var idKey = normalizeId(wordKey);
+    return wordKey && !excludeMap[wordKey] && !excludeMap[idKey];
+  });
+
+  var filteredSentences = rawSentences.filter(function (item) {
+    var engKey = String(item.english || '').trim().toLowerCase();
+    var idKey = normalizeId(engKey);
+    return engKey && !excludeMap[engKey] && !excludeMap[idKey];
+  });
+
+  return buildJsonResponse({
+    ok: true,
+    words: filteredWords,
+    sentences: filteredSentences,
+  });
+}
+
+/**
+ * Construye el prompt combinado de vocabulario + sesión de oraciones cotidianas.
+ */
+function buildVocabularyAndSentencesPrompt(profile, goal, excludeList, dailyContext) {
+  var name = String(profile.name || 'Estudiante').trim();
+  var level = String(profile.englishLevel || 'A1').trim();
+  var professions =
+    Array.isArray(profile.professions) && profile.professions.length > 0
+      ? profile.professions.join(', ')
+      : 'Uso diario general';
+  var routine = String(profile.dailyRoutine || 'Rutina cotidiana laboral y personal').trim();
+
+  var excludeBlock = excludeList.length > 0 ? excludeList.join(', ') : '(ninguna todavía)';
+
+  var contextLines = [];
+  if (dailyContext) {
+    if (dailyContext.topic) {
+      contextLines.push('- Tema elegido hoy: ' + String(dailyContext.topic).trim());
+    }
+    if (dailyContext.customTopic) {
+      contextLines.push('- Pedido específico del estudiante hoy: "' + String(dailyContext.customTopic).trim() + '"');
+    }
+    if (Array.isArray(dailyContext.qa) && dailyContext.qa.length > 0) {
+      contextLines.push('- Lo que contó el estudiante hoy en español:');
+      for (var i = 0; i < dailyContext.qa.length; i++) {
+        var qa = dailyContext.qa[i];
+        if (qa && qa.answer && String(qa.answer).trim()) {
+          contextLines.push('  * Pregunta: ' + String(qa.question || '').trim());
+          contextLines.push('    Respuesta: "' + String(qa.answer).trim() + '"');
+        }
+      }
+    }
+  }
+
+  var dailySection =
+    contextLines.length > 0
+      ? '\nCONVERSACIÓN DE HOY (PRIORIDAD MÁXIMA para elegir tanto las palabras como las oraciones):\n' +
+        contextLines.join('\n')
+      : '';
+
+  return [
+    'Eres un profesor experto de inglés práctico y conversacional para hispanohablantes.',
+    'Genera la sesión diaria de inglés ALTAMENTE PERSONALIZADA para:',
+    '- Nombre: ' + name,
+    '- Nivel actual de inglés (MCER): ' + level,
+    '- Profesiones / intereses: ' + professions,
+    '- Rutina diaria real: ' + routine,
+    dailySection,
+    '',
+    'PARTE 1 — VOCABULARIO CLAVE ("words", ' + goal.total + ' elementos en total):',
+    '- ' + goal.irregularVerbs + ' verbo(s) irregular(es) (type: "irregular_verb")',
+    '- ' + goal.regularVerbs + ' verbo(s) regular(es) (type: "regular_verb")',
+    '- ' + goal.nouns + ' sustantivo(s) práctico(s) (type: "noun")',
+    '',
+    'PARTE 2 — SESIÓN DE ORACIONES COTIDIANAS ("sentences", ' + goal.sentenceCount + ' oraciones completas):',
+    '- Crea ' + goal.sentenceCount + ' oraciones prácticas y naturales en inglés (nivel ' + level + ', máximo 90 caracteres en "english") basadas directamente en lo que el estudiante contó hoy o necesita decir en su vida diaria (ej. "I\'m going to wash the dishes", "Can I order lunch, please?", "I\'m going to change the channel", "I\'m doing my engine room round").',
+    '- Cada oración debe incluir:',
+    '  * "english": la oración útil y natural en inglés (máximo 90 caracteres).',
+    '  * "spanish": traducción natural al español.',
+    '  * "phonetic": pronunciación aproximada clara.',
+    '  * "situation": etiqueta corta de situación (ej. "En casa", "Pidiendo comida", "En el trabajo").',
+    '  * "exampleContext": un mini contexto o variación natural en inglés usando esa frase.',
+    '  * "exampleTranslation": traducción al español del mini contexto + una nota breve de la estructura clave.',
+    '',
+    'REGLAS ESTRICTAS:',
+    '1. PROHIBIDO REPETIR cualquiera de estas palabras o frases ya guardadas:',
+    excludeBlock,
+    '2. En "words", escribe "word" en forma base sin artículos ("to", "a", "the").',
+    '3. Si "type" es "irregular_verb" o "regular_verb", incluye obligatoriamente "forms" con { "base", "past", "participle" }.',
+    '4. Si "type" es "noun" o "expression", establece "forms": null.',
+    '5. Devuelve ÚNICAMENTE JSON válido según el esquema configurado.',
+  ].join('\n');
+}
+
+/**
+ * Llama a la API REST de Gemini exigiendo Structured Outputs (application/json).
+ */
+function callGeminiJson(apiKey, model, promptText, responseSchema, temperature) {
+  var url =
+    'https://generativelanguage.googleapis.com/v1beta/models/' +
+    encodeURIComponent(model) +
+    ':generateContent?key=' +
+    encodeURIComponent(apiKey);
 
   var requestBody = {
     contents: [
@@ -255,7 +390,7 @@ function callGeminiStructured(apiKey, model, promptText) {
       },
     ],
     generationConfig: {
-      temperature: 0.7,
+      temperature: typeof temperature === 'number' ? temperature : 0.7,
       responseMimeType: 'application/json',
       responseSchema: responseSchema,
     },
@@ -289,21 +424,21 @@ function callGeminiStructured(apiKey, model, promptText) {
     throw new Error('Gemini no devolvió contenido utilizable.');
   }
 
-  var parsed = JSON.parse(candidateText);
-  if (!parsed || !Array.isArray(parsed.words)) {
-    throw new Error('La respuesta estructurada de Gemini no contiene el arreglo "words".');
-  }
-
-  return parsed.words;
+  return JSON.parse(candidateText);
 }
 
-/**
- * Empaqueta la respuesta JSON estándar para Google Apps Script Web App.
- */
 function buildJsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
     ContentService.MimeType.JSON
   );
+}
+
+function normalizeId(str) {
+  return String(str || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_-]/g, '');
 }
 
 function clampInt(value, min, max, fallback) {
