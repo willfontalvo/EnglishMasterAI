@@ -5,21 +5,23 @@
  * Perfil y Configuración.
  */
 
-import { isFirebaseConfigured, isGasConfigured } from './firebase-config.js?v=9';
-import { loginUser, logoutUser, registerUser, subscribeAuth } from './auth.js?v=9';
+import { isFirebaseConfigured, isGasConfigured } from './firebase-config.js?v=10';
+import { loginUser, logoutUser, registerUser, subscribeAuth } from './auth.js?v=10';
 import {
   DEFAULT_PROFILE,
   deleteVocabularyWord,
   getAllVocabulary,
   getDueVocabulary,
   getExcludeWords,
+  getUserAppData,
   getUserProfile,
   parseTenseExamples,
   saveGeneratedSentences,
   saveGeneratedWords,
+  saveUserAppData,
   saveUserProfile,
   updateWordSm2,
-} from './db.js?v=9';
+} from './db.js?v=10';
 import {
   requestDailyVocabulary,
   requestGradeMonologue,
@@ -30,13 +32,13 @@ import {
   requestMonologuePrompt,
   requestReadingStory,
   requestRoleplayTurn,
-} from './api.js?v=9';
+} from './api.js?v=10';
 import {
   lookupWordLocal,
   registerDictionaryEntries,
   wrapEnglishWords,
-} from './dictionary.js?v=9';
-import { calculateAnkiSm2, getLocalDateString, previewSm2Intervals } from './sm2.js?v=9';
+} from './dictionary.js?v=10';
+import { calculateAnkiSm2, getLocalDateString, previewSm2Intervals } from './sm2.js?v=10';
 
 const AVAILABLE_GENRES = [
   'Ciencia Ficción',
@@ -131,19 +133,27 @@ const state = {
   },
   // ¿Cómo se dice? history
   howToSayHistory: [],
-  // Música y TV (Inmersión: canción + serie bloqueada hasta terminar)
-  todaySong: null,
+  // Música y TV (Sincronizado en Firestore entre Celular y PC + listas persistentes)
+  songsList: [],
+  selectedSongIndex: 0,
+  shortVideosList: [],
+  selectedVideoIndex: 0,
   activeSeries: null,
   completedSeries: [],
-  seenSongTitles: [],
+  selectedCompletedSeriesIndex: -1,
   isLoadingSong: false,
+  isLoadingVideo: false,
   isLoadingSeries: false,
-  // Lectura corta
+  // Consejos de gramática y lecciones extra de errores (Sincronizados en Firestore)
+  grammarTips: [],
+  extraLessons: [],
+  // Lecturas cortas (Lista persistente sincronizada en Firestore)
   reading: {
     loading: false,
-    data: null,
+    list: [],
+    selectedIndex: 0,
   },
-  // Géneros favoritos (Configuración)
+  // Géneros favoritos (Sincronizados en Firestore)
   favoriteGenres: ['Aventura', 'Ciencia Ficción', 'Misterio / Suspenso'],
   customGenresText: '',
 };
@@ -210,6 +220,8 @@ const el = {
   todaySentencesContainer: document.getElementById('today-sentences-container'),
   todayWordsHeading: document.getElementById('today-words-heading'),
   todayCardsContainer: document.getElementById('today-cards-container'),
+  lessonGrammarTips: document.getElementById('lesson-grammar-tips'),
+  extraLessonsContainer: document.getElementById('extra-lessons-container'),
 
   // Roleplay
   startRoleplayBtn: document.getElementById('start-roleplay-btn'),
@@ -233,11 +245,13 @@ const el = {
 
   // Música y TV
   refreshSongBtn: document.getElementById('refresh-song-btn'),
+  refreshVideoBtn: document.getElementById('refresh-video-btn'),
   recommendSeriesBtn: document.getElementById('recommend-series-btn'),
   mediaContainer: document.getElementById('media-container'),
 
   // Lectura
   generateReadingBtn: document.getElementById('generate-reading-btn'),
+  readingListContainer: document.getElementById('reading-list-container'),
   readingContainer: document.getElementById('reading-container'),
 
   // Géneros favoritos (Configuración)
@@ -406,6 +420,7 @@ function bindEvents() {
 
   // Música y TV
   el.refreshSongBtn?.addEventListener('click', handleRefreshSong);
+  el.refreshVideoBtn?.addEventListener('click', handleRefreshVideo);
   el.recommendSeriesBtn?.addEventListener('click', handleRecommendSeries);
 
   // Lectura
@@ -545,11 +560,17 @@ function renderAuthMode() {
 async function loadUserData() {
   try {
     const uid = state.user.uid;
-    const [profile, allWords, dueWords] = await Promise.all([
-      getUserProfile(uid),
-      getAllVocabulary(uid),
-      getDueVocabulary(uid),
-    ]);
+    const [profile, allWords, dueWords, readingsDoc, mediaDoc, prefsDoc, lessonMetaDoc, extraDoc] =
+      await Promise.all([
+        getUserProfile(uid),
+        getAllVocabulary(uid),
+        getDueVocabulary(uid),
+        getUserAppData(uid, 'readings'),
+        getUserAppData(uid, 'media'),
+        getUserAppData(uid, 'preferences'),
+        getUserAppData(uid, 'lessonMeta'),
+        getUserAppData(uid, 'extraLessons'),
+      ]);
 
     state.profile = profile || { ...DEFAULT_PROFILE };
     state.allWords = allWords;
@@ -557,10 +578,11 @@ async function loadUserData() {
     state.reviewIndex = 0;
     state.reviewRevealed = false;
 
-    // Reconstruir automáticamente la lección de HOY, géneros, Música/TV y nutrir diccionario local
+    // Restaurar datos sincronizados desde Firestore (Celular <-> PC)
+    hydrateSyncedAppData({ readingsDoc, mediaDoc, prefsDoc, lessonMetaDoc, extraDoc });
+
+    // Reconstruir automáticamente la lección de HOY y nutrir diccionario local
     restoreTodayLessonFromAllWords();
-    restoreFavoriteGenres();
-    restoreMediaState();
     syncUserVocabularyToDictionary();
 
     renderHeader();
@@ -568,6 +590,7 @@ async function loadUserData() {
     populateProfileForm();
     renderGenresChips();
     renderLessonsSection();
+    renderReadingSection();
     renderMediaSection();
     renderReviewSection();
     renderLibrary();
@@ -755,6 +778,9 @@ function renderLessonsSection() {
 
   const deck = getTodayStudyDeck();
 
+  // Renderizar consejos de gramática y lecciones extra siempre que existan
+  renderGrammarTipsAndExtraLessons();
+
   if (deck.length === 0) {
     el.todayStudyBar.classList.add('hidden');
     el.todayListWrapper.classList.add('hidden');
@@ -900,25 +926,30 @@ async function handleGenerateLesson() {
     el.generateStatus.textContent = '1/3 Revisando tu historial para evitar repeticiones...';
     const excludeWords = await getExcludeWords(state.user.uid);
 
-    el.generateStatus.textContent = '2/3 Creando vocabulario (en 3 tiempos), 5 oraciones y recomendaciones...';
-    const { lessonTitle, words, sentences, mediaRecommendations } = await requestDailyVocabulary({
-      userEmail: state.user.email,
-      profile: {
-        name: state.profile.name,
-        englishLevel: state.profile.englishLevel,
-        professions: state.profile.professions,
-        dailyRoutine: state.profile.dailyRoutine,
-        dailyGoal: state.profile.dailyGoal,
-      },
-      excludeWords,
-      sentenceCount: 5,
-    });
+    el.generateStatus.textContent = '2/3 Creando vocabulario (en 3 tiempos, todos los pronombres), 5 oraciones y consejos...';
+    const { lessonTitle, words, sentences, grammarTips, mediaRecommendations } =
+      await requestDailyVocabulary({
+        userEmail: state.user.email,
+        profile: {
+          name: state.profile.name,
+          englishLevel: state.profile.englishLevel,
+          professions: state.profile.professions,
+          dailyRoutine: state.profile.dailyRoutine,
+          dailyGoal: state.profile.dailyGoal,
+        },
+        excludeWords,
+        sentenceCount: 5,
+      });
+
+    if (Array.isArray(grammarTips) && grammarTips.length > 0) {
+      state.grammarTips = grammarTips;
+      saveUserAppData(state.user.uid, 'lessonMeta', {
+        data: { lessonTitle, grammarTips, date: getLocalDateString() },
+      });
+    }
 
     if (mediaRecommendations?.song) {
-      state.todaySong = mediaRecommendations.song;
-      if (mediaRecommendations.song.title) state.seenSongTitles.push(mediaRecommendations.song.title);
-      saveMediaState();
-      renderMediaSection();
+      addSongToList(mediaRecommendations.song);
     }
 
     el.generateStatus.textContent = '3/3 Guardando tarjetas en Firestore...';
@@ -1194,6 +1225,11 @@ async function handleRoleplayReply(e) {
         turnLabel: `IA · ${nextUserTurn + 1}/4`,
       });
       state.roleplay.suggestedReplyEn = res.suggestedReplyEn || '';
+    }
+
+    // Si hubo errores en el Roleplay, convertirlos automáticamente en Lección Extra + Tarjetas SM-2
+    if (Array.isArray(res.mistakes) && res.mistakes.length > 0) {
+      await convertMistakesToExtraLessonAndCards('Roleplay', state.roleplay.scenarioTitle, res.mistakes);
     }
   } catch (error) {
     showToast(error.message, 'error');
@@ -1533,7 +1569,200 @@ function renderHowToSay() {
   });
 }
 
-// --- GÉNEROS FAVORITOS (CONFIGURACIÓN) ---
+// --- SINCRONIZACIÓN CROSS-DEVICE (CELULAR <-> PC) CON FIRESTORE ---
+function hydrateSyncedAppData({ readingsDoc, mediaDoc, prefsDoc, lessonMetaDoc, extraDoc }) {
+  // 1. Géneros favoritos (Firestore con respaldo localStorage)
+  restoreFavoriteGenresLocal();
+  if (prefsDoc?.data) {
+    if (Array.isArray(prefsDoc.data.favoriteGenres)) {
+      state.favoriteGenres = prefsDoc.data.favoriteGenres;
+    }
+    if (typeof prefsDoc.data.customGenresText === 'string') {
+      state.customGenresText = prefsDoc.data.customGenresText;
+    }
+    if (el.customGenresInput) el.customGenresInput.value = state.customGenresText;
+  }
+
+  // 2. Lecturas (lista persistente sincronizada)
+  if (Array.isArray(readingsDoc?.items)) {
+    state.reading.list = readingsDoc.items;
+    state.reading.selectedIndex = 0;
+    for (const r of state.reading.list) {
+      if (Array.isArray(r.glossary)) registerDictionaryEntries(r.glossary);
+    }
+  }
+
+  // 3. Música, Videos cortos y Series (sincronizado entre celular y PC)
+  restoreMediaStateLocal();
+  if (mediaDoc?.data) {
+    const md = mediaDoc.data;
+    if (Array.isArray(md.songsList)) state.songsList = md.songsList;
+    if (Array.isArray(md.shortVideosList)) state.shortVideosList = md.shortVideosList;
+    if (md.activeSeries !== undefined) state.activeSeries = md.activeSeries;
+    if (Array.isArray(md.completedSeries)) state.completedSeries = md.completedSeries;
+  }
+
+  // 4. Consejos de gramática de la lección
+  if (lessonMetaDoc?.data) {
+    if (Array.isArray(lessonMetaDoc.data.grammarTips)) {
+      state.grammarTips = lessonMetaDoc.data.grammarTips;
+    }
+    if (lessonMetaDoc.data.lessonTitle) {
+      state.lessonTitle = lessonMetaDoc.data.lessonTitle;
+    }
+  }
+
+  // 5. Lecciones Extra generadas por errores en Monólogo y Roleplay
+  if (Array.isArray(extraDoc?.items)) {
+    state.extraLessons = extraDoc.items;
+  }
+}
+
+// --- CONSEJOS DE GRAMÁTICA Y LECCIONES EXTRA POR ERRORES ---
+function renderGrammarTipsAndExtraLessons() {
+  if (el.lessonGrammarTips) {
+    if (state.grammarTips.length === 0) {
+      el.lessonGrammarTips.classList.add('hidden');
+      el.lessonGrammarTips.innerHTML = '';
+    } else {
+      el.lessonGrammarTips.classList.remove('hidden');
+      el.lessonGrammarTips.innerHTML = `
+        <div class="vocab-card rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-extrabold text-slate-900">💡 Consejos de Gramática de esta Lección</h3>
+            <span class="text-[11px] font-semibold text-indigo-600">Evita errores comunes</span>
+          </div>
+          <div class="space-y-2.5">
+            ${state.grammarTips
+              .map(
+                (tip) => `
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5">
+                  <p class="text-sm font-bold text-slate-900">${escapeHtml(tip.titleEs)}</p>
+                  <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(tip.ruleEs)}</p>
+                  <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                    <span class="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 line-through">❌ ${escapeHtml(tip.wrongExample)}</span>
+                    <span class="text-slate-400">→</span>
+                    <span class="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">✅ ${wrapEnglishWords(tip.rightExample)}</span>
+                    <button type="button" data-speak="${escapeAttr(tip.rightExample)}" class="w-6 h-6 rounded-md bg-white border border-slate-200 text-indigo-600 flex items-center justify-center">
+                      ${speakerIconSvg('w-3.5 h-3.5')}
+                    </button>
+                  </div>
+                </div>
+              `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  if (el.extraLessonsContainer) {
+    if (state.extraLessons.length === 0) {
+      el.extraLessonsContainer.classList.add('hidden');
+      el.extraLessonsContainer.innerHTML = '';
+    } else {
+      el.extraLessonsContainer.classList.remove('hidden');
+      el.extraLessonsContainer.innerHTML = `
+        <div class="vocab-card rounded-2xl p-5 space-y-3 border-2 border-amber-200">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">🩹 Lecciones Extra (de tus errores en Monólogo y Roleplay)</h3>
+              <p class="text-[11px] text-slate-500">Cada error también se agregó como tarjeta extra a tu Repaso SM-2 para no repetirlo.</p>
+            </div>
+          </div>
+          <div class="space-y-2.5">
+            ${state.extraLessons
+              .slice(0, 6)
+              .map(
+                (ex) => `
+                <div class="rounded-xl bg-amber-50/60 border border-amber-200 p-3.5 space-y-2">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="font-bold text-amber-800">${escapeHtml(ex.source)} · ${escapeHtml(ex.topic || 'Práctica')}</span>
+                    <span class="text-slate-400">${escapeHtml(ex.date || '')}</span>
+                  </div>
+                  ${(ex.mistakes || [])
+                    .map(
+                      (m) => `
+                      <div class="rounded-lg bg-white border border-amber-100 p-2.5 space-y-1">
+                        <div class="flex items-start justify-between gap-2">
+                          <p class="text-xs">
+                            <span class="line-through text-rose-600">${escapeHtml(m.original)}</span>
+                            <span class="mx-1 text-slate-400">→</span>
+                            <span class="font-bold text-emerald-700">${wrapEnglishWords(m.correction)}</span>
+                          </p>
+                          <button type="button" data-speak="${escapeAttr(m.correction)}" class="shrink-0 w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            ${speakerIconSvg('w-3.5 h-3.5')}
+                          </button>
+                        </div>
+                        <p class="text-[11px] text-slate-600">${escapeHtml(m.explanationEs)}</p>
+                      </div>
+                    `
+                    )
+                    .join('')}
+                </div>
+              `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+  }
+}
+
+async function convertMistakesToExtraLessonAndCards(source, topic, mistakes) {
+  const cleanMistakes = (Array.isArray(mistakes) ? mistakes : [])
+    .filter((m) => m && m.correction && m.original)
+    .slice(0, 6);
+  if (cleanMistakes.length === 0) return;
+
+  // 1. Guardar como Lección Extra sincronizada en Firestore
+  const extraEntry = {
+    id: String(Date.now()),
+    source,
+    topic: topic || source,
+    date: getLocalDateString(),
+    mistakes: cleanMistakes,
+  };
+  state.extraLessons.unshift(extraEntry);
+  state.extraLessons = state.extraLessons.slice(0, 20);
+  await saveUserAppData(state.user.uid, 'extraLessons', { items: state.extraLessons });
+  renderGrammarTipsAndExtraLessons();
+
+  // 2. Convertir cada error en tarjeta extra de Repaso SM-2 en Firestore
+  try {
+    const cardsToSave = cleanMistakes.map((m) => ({
+      english: String(m.correction).trim().slice(0, 100),
+      spanish: `Corregir: "${String(m.original).trim()}"`.slice(0, 200),
+      phonetic: String(m.phoneticEs || '').trim().slice(0, 100),
+      situation: `Refuerzo ${source}`,
+      exampleContext: String(m.correction).trim().slice(0, 500),
+      exampleTranslation: String(m.explanationEs || '').trim().slice(0, 500),
+    }));
+
+    const { saved } = await saveGeneratedSentences(state.user.uid, cardsToSave);
+    if (saved.length > 0) {
+      const [allWords, dueWords] = await Promise.all([
+        getAllVocabulary(state.user.uid),
+        getDueVocabulary(state.user.uid),
+      ]);
+      state.allWords = allWords;
+      state.dueWords = dueWords;
+      renderStats();
+      renderReviewSection();
+      renderLibrary();
+      showToast(
+        `Se creó 1 lección extra y ${saved.length} tarjeta(s) SM-2 con tus correcciones de ${source}.`,
+        'info'
+      );
+    }
+  } catch (err) {
+    console.warn('No se pudieron guardar tarjetas extra:', err);
+  }
+}
+
+// --- GÉNEROS FAVORITOS (CONFIGURACIÓN SINCRONIZADA) ---
 function getGenresStorageKey() {
   return state.user ? `vocab_genres_${state.user.uid}` : '';
 }
@@ -1548,17 +1777,17 @@ function getAllSelectedGenres() {
 
 function saveFavoriteGenres() {
   const key = getGenresStorageKey();
-  if (!key) return;
-  localStorage.setItem(
-    key,
-    JSON.stringify({
-      favoriteGenres: state.favoriteGenres,
-      customGenresText: state.customGenresText,
-    })
-  );
+  const payload = {
+    favoriteGenres: state.favoriteGenres,
+    customGenresText: state.customGenresText,
+  };
+  if (key) localStorage.setItem(key, JSON.stringify(payload));
+  if (state.user) {
+    saveUserAppData(state.user.uid, 'preferences', { data: payload });
+  }
 }
 
-function restoreFavoriteGenres() {
+function restoreFavoriteGenresLocal() {
   const key = getGenresStorageKey();
   if (!key) return;
   try {
@@ -1603,7 +1832,7 @@ function renderGenresChips() {
   });
 }
 
-// --- LECTURA CORTA (FRAGMENTOS DE HISTORIAS POR GÉNEROS FAVORITOS) ---
+// --- LECTURA CORTA (LISTA PERSISTENTE SINCRONIZADA EN FIRESTORE) ---
 async function handleGenerateReading() {
   if (state.reading.loading) return;
   state.reading.loading = true;
@@ -1618,14 +1847,25 @@ async function handleGenerateReading() {
       lessonWords: getCurrentLessonContextItems().map((it) => it.word),
     });
 
-    state.reading.data = reading;
+    const enriched = {
+      ...reading,
+      id: String(Date.now()),
+      createdAtDate: getLocalDateString(),
+    };
+
+    state.reading.list.unshift(enriched);
+    state.reading.list = state.reading.list.slice(0, 40);
+    state.reading.selectedIndex = 0;
+
     if (Array.isArray(reading.glossary)) {
       registerDictionaryEntries(reading.glossary);
     }
+
+    await saveUserAppData(state.user.uid, 'readings', { items: state.reading.list });
     renderReadingSection();
   } catch (error) {
     showToast(error.message, 'error');
-    el.readingContainer.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-rose-600">${escapeHtml(error.message)}</div>`;
+    renderReadingSection();
   } finally {
     state.reading.loading = false;
     setButtonLoading(el.generateReadingBtn, false, 'Nueva lectura');
@@ -1633,7 +1873,45 @@ async function handleGenerateReading() {
 }
 
 function renderReadingSection() {
-  const r = state.reading.data;
+  const list = state.reading.list || [];
+
+  // Lista clicable de lecturas guardadas
+  if (el.readingListContainer) {
+    if (list.length === 0) {
+      el.readingListContainer.classList.add('hidden');
+      el.readingListContainer.innerHTML = '';
+    } else {
+      el.readingListContainer.classList.remove('hidden');
+      el.readingListContainer.innerHTML = `
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Tus lecturas guardadas (${list.length}) — Toca un título para abrirla</h3>
+        <div class="flex flex-wrap gap-2">
+          ${list
+            .map((item, idx) => {
+              const active = idx === state.reading.selectedIndex;
+              return `
+                <button type="button" data-open-reading="${idx}"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition text-left ${
+                    active
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200'
+                  }">
+                  📖 ${escapeHtml(item.titleEn)} <span class="opacity-70 text-[10px]">(${escapeHtml(item.genreEs || '')})</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+      el.readingListContainer.querySelectorAll('[data-open-reading]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.reading.selectedIndex = Number(btn.dataset.openReading);
+          renderReadingSection();
+        });
+      });
+    }
+  }
+
+  const r = list[state.reading.selectedIndex];
   if (!r || !Array.isArray(r.paragraphs)) return;
 
   const fullTextEn = r.paragraphs.map((p) => p.en).join(' ');
@@ -1643,7 +1921,7 @@ function renderReadingSection() {
       <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
           <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">
-            📖 ${escapeHtml(r.genreEs || 'Historia corta')} · Nivel ${escapeHtml(state.profile?.englishLevel || 'A1')}
+            📖 ${escapeHtml(r.genreEs || 'Historia corta')} · ${escapeHtml(r.createdAtDate || '')}
           </span>
           <h3 class="mt-2 text-2xl font-extrabold text-slate-900">${wrapEnglishWords(r.titleEn)}</h3>
           <div class="mt-1">
@@ -1833,65 +2111,146 @@ function renderDictTooltipContent(word, translationEs, phoneticEs) {
   `;
 }
 
-// --- MÚSICA, PODCAST Y SERIE DE TV (CON MÚLTIPLES PLATAFORMAS + SERIE BLOQUEADA HASTA TERMINAR) ---
+// --- MÚSICA, VIDEOS CORTOS (<10 MIN) Y SERIE DE TV (SINCRONIZADO EN FIRESTORE + LISTAS PERSISTENTES) ---
 function getMediaStorageKey() {
   return state.user ? `vocab_media_state_${state.user.uid}` : '';
 }
 
 function saveMediaState() {
+  const payload = {
+    songsList: state.songsList.slice(0, 40),
+    shortVideosList: state.shortVideosList.slice(0, 40),
+    activeSeries: state.activeSeries,
+    completedSeries: state.completedSeries.slice(0, 40),
+  };
   const key = getMediaStorageKey();
-  if (!key) return;
-  localStorage.setItem(
-    key,
-    JSON.stringify({
-      todaySong: state.todaySong,
-      activeSeries: state.activeSeries,
-      completedSeries: state.completedSeries,
-      seenSongTitles: state.seenSongTitles.slice(-25),
-    })
-  );
+  if (key) localStorage.setItem(key, JSON.stringify(payload));
+  if (state.user) {
+    saveUserAppData(state.user.uid, 'media', { data: payload });
+  }
 }
 
-function restoreMediaState() {
+function restoreMediaStateLocal() {
   const key = getMediaStorageKey();
   if (!key) return;
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved) {
-      state.todaySong = saved.todaySong || null;
+      if (Array.isArray(saved.songsList)) state.songsList = saved.songsList;
+      else if (saved.todaySong) state.songsList = [saved.todaySong];
+      if (Array.isArray(saved.shortVideosList)) state.shortVideosList = saved.shortVideosList;
       state.activeSeries = saved.activeSeries || null;
       state.completedSeries = Array.isArray(saved.completedSeries) ? saved.completedSeries : [];
-      state.seenSongTitles = Array.isArray(saved.seenSongTitles) ? saved.seenSongTitles : [];
     }
   } catch {
     // ignorar
   }
 }
 
+function addSongToList(song) {
+  if (!song || !song.title) return;
+  const existsIdx = state.songsList.findIndex(
+    (s) => s.title.toLowerCase() === song.title.toLowerCase()
+  );
+  if (existsIdx >= 0) {
+    state.selectedSongIndex = existsIdx;
+  } else {
+    state.songsList.unshift({ ...song, addedAt: getLocalDateString() });
+    state.selectedSongIndex = 0;
+  }
+  saveMediaState();
+  renderMediaSection();
+}
+
+function addShortVideoToList(video) {
+  if (!video || !video.title) return;
+  const existsIdx = state.shortVideosList.findIndex(
+    (v) => v.title.toLowerCase() === video.title.toLowerCase()
+  );
+  if (existsIdx >= 0) {
+    state.selectedVideoIndex = existsIdx;
+  } else {
+    state.shortVideosList.unshift({ ...video, addedAt: getLocalDateString() });
+    state.selectedVideoIndex = 0;
+  }
+  saveMediaState();
+  renderMediaSection();
+}
+
+function getPlatformButtonInfo(platformName, title) {
+  const p = String(platformName || '').toLowerCase();
+  const q = encodeURIComponent(title);
+
+  if (p.includes('hbo') || p.includes('max')) {
+    return { label: 'Max (HBO)', url: `https://play.max.com/search?q=${q}`, cls: 'bg-purple-700 hover:bg-purple-800 text-white' };
+  }
+  if (p.includes('netflix')) {
+    return { label: 'Netflix', url: `https://www.netflix.com/search?q=${q}`, cls: 'bg-red-600 hover:bg-red-700 text-white' };
+  }
+  if (p.includes('disney')) {
+    return { label: 'Disney+', url: `https://www.disneyplus.com/search?q=${q}`, cls: 'bg-blue-700 hover:bg-blue-800 text-white' };
+  }
+  if (p.includes('prime') || p.includes('amazon')) {
+    return { label: 'Prime Video', url: `https://www.primevideo.com/search?phrase=${q}`, cls: 'bg-sky-600 hover:bg-sky-700 text-white' };
+  }
+  if (p.includes('apple')) {
+    return { label: 'Apple TV+', url: `https://tv.apple.com/search?term=${q}`, cls: 'bg-slate-900 hover:bg-black text-white' };
+  }
+  if (p.includes('paramount')) {
+    return { label: 'Paramount+', url: `https://www.paramountplus.com/search/?query=${q}`, cls: 'bg-blue-600 hover:bg-blue-700 text-white' };
+  }
+  if (p.includes('crunchyroll')) {
+    return { label: 'Crunchyroll', url: `https://www.crunchyroll.com/search?q=${q}`, cls: 'bg-orange-500 hover:bg-orange-600 text-white' };
+  }
+  if (p.includes('spotify')) {
+    return { label: 'Spotify', url: `https://open.spotify.com/search/${q}`, cls: 'bg-emerald-600 hover:bg-emerald-700 text-white' };
+  }
+  return { label: platformName || 'YouTube', url: `https://www.youtube.com/results?search_query=${q}+english`, cls: 'bg-rose-600 hover:bg-rose-700 text-white' };
+}
+
 async function handleRefreshSong() {
   if (state.isLoadingSong) return;
   state.isLoadingSong = true;
-  setButtonLoading(el.refreshSongBtn, true, 'Buscando canción...');
+  setButtonLoading(el.refreshSongBtn, true, 'Buscando...');
   try {
+    const excludeTitles = state.songsList.map((s) => s.title);
     const media = await requestMediaRecommendations({
       userEmail: state.user.email,
       profile: state.profile || DEFAULT_PROFILE,
       lessonWords: getCurrentLessonContextItems().map((it) => it.word),
-      excludeTitles: state.seenSongTitles,
+      excludeTitles,
       favoriteGenres: getAllSelectedGenres(),
       mode: 'song',
     });
-    if (media?.song) {
-      state.todaySong = media.song;
-      if (media.song.title) state.seenSongTitles.push(media.song.title);
-      saveMediaState();
-      renderMediaSection();
-    }
+    if (media?.song) addSongToList(media.song);
   } catch (error) {
     showToast(error.message, 'error');
   } finally {
     state.isLoadingSong = false;
     setButtonLoading(el.refreshSongBtn, false, '🎵 Otra canción');
+  }
+}
+
+async function handleRefreshVideo() {
+  if (state.isLoadingVideo) return;
+  state.isLoadingVideo = true;
+  setButtonLoading(el.refreshVideoBtn, true, 'Buscando...');
+  try {
+    const excludeTitles = state.shortVideosList.map((v) => v.title);
+    const media = await requestMediaRecommendations({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonWords: getCurrentLessonContextItems().map((it) => it.word),
+      excludeTitles,
+      favoriteGenres: getAllSelectedGenres(),
+      mode: 'video',
+    });
+    if (media?.shortVideo) addShortVideoToList(media.shortVideo);
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    state.isLoadingVideo = false;
+    setButtonLoading(el.refreshVideoBtn, false, '🎥 Video corto (<10 min)');
   }
 }
 
@@ -1914,10 +2273,11 @@ async function handleRecommendSeries() {
       mode: 'series',
     });
     if (media?.watchOrListen) {
-      state.activeSeries = media.watchOrListen;
+      state.activeSeries = { ...media.watchOrListen, startedAt: getLocalDateString() };
+      state.selectedCompletedSeriesIndex = -1;
       saveMediaState();
       renderMediaSection();
-      showToast('¡Serie/Película asignada! Mírala de principio a fin y márcala al terminar.', 'success');
+      showToast('¡Serie/Película asignada y sincronizada! Mírala y márcala al terminar.', 'success');
     }
   } catch (error) {
     showToast(error.message, 'error');
@@ -1927,10 +2287,76 @@ async function handleRecommendSeries() {
   }
 }
 
+function renderSeriesDetailCard(watch, isCompletedView = false) {
+  const q = encodeURIComponent(watch.title);
+  const primaryPlat = getPlatformButtonInfo(watch.platform, watch.title);
+  const allPlatforms = [
+    { label: 'Netflix', url: `https://www.netflix.com/search?q=${q}`, cls: 'bg-red-600 hover:bg-red-700 text-white' },
+    { label: 'Max (HBO)', url: `https://play.max.com/search?q=${q}`, cls: 'bg-purple-700 hover:bg-purple-800 text-white' },
+    { label: 'Disney+', url: `https://www.disneyplus.com/search?q=${q}`, cls: 'bg-blue-700 hover:bg-blue-800 text-white' },
+    { label: 'Prime Video', url: `https://www.primevideo.com/search?phrase=${q}`, cls: 'bg-sky-600 hover:bg-sky-700 text-white' },
+    { label: 'Apple TV+', url: `https://tv.apple.com/search?term=${q}`, cls: 'bg-slate-900 hover:bg-black text-white' },
+    { label: 'YouTube', url: `https://www.youtube.com/results?search_query=${q}+english`, cls: 'bg-rose-600 hover:bg-rose-700 text-white' },
+  ];
+
+  return `
+    <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4 border-2 ${isCompletedView ? 'border-emerald-200' : 'border-indigo-200'}">
+      <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+              🎬 ${escapeHtml(watch.format || 'Serie / Película')} · Nivel ${escapeHtml(state.profile?.englishLevel || 'A1')}
+            </span>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+              isCompletedView
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border border-amber-200'
+            }">
+              ${isCompletedView ? '✓ Terminada' : 'En curso (ver de principio a fin)'}
+            </span>
+          </div>
+          <h3 class="mt-2 text-2xl font-extrabold text-slate-900">${escapeHtml(watch.title)}</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Disponible habitualmente en: <strong class="text-slate-800">${escapeHtml(watch.platform || 'Streaming')}</strong></p>
+        </div>
+        ${
+          !isCompletedView
+            ? `<button id="complete-series-btn" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shrink-0">✓ Marcar como terminada</button>`
+            : ''
+        }
+      </div>
+
+      ${watch.reasonEs ? `<p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(watch.reasonEs)}</p>` : ''}
+
+      ${
+        watch.studyTipEs
+          ? `<div class="rounded-xl bg-indigo-50/70 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-900">💡 <strong>Cómo verla para aprender más:</strong> ${escapeHtml(watch.studyTipEs)}</div>`
+          : ''
+      }
+
+      <div class="space-y-2">
+        <a href="${primaryPlat.url}" target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm transition ${primaryPlat.cls}">
+          ▶ Buscar ahora en ${escapeHtml(primaryPlat.label)}
+        </a>
+        <div>
+          <span class="block text-[11px] font-semibold text-slate-400 mb-1.5">También buscar en otras plataformas:</span>
+          <div class="flex flex-wrap gap-1.5">
+            ${allPlatforms
+              .map(
+                (pl) =>
+                  `<a href="${pl.url}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${pl.cls}">${pl.label}</a>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
 function renderMediaSection() {
   if (!el.mediaContainer) return;
 
-  // Bloquear botón de recomendar serie mientras haya una activa
   if (el.recommendSeriesBtn) {
     if (state.activeSeries) {
       el.recommendSeriesBtn.disabled = true;
@@ -1943,32 +2369,46 @@ function renderMediaSection() {
     }
   }
 
-  const song = state.todaySong;
-  const watch = state.activeSeries;
+  // 1. BLOQUE CANCIONES (Tarjeta activa + Lista clicable persistente)
+  const song = state.songsList[state.selectedSongIndex] || state.songsList[0] || null;
+  const songListChips =
+    state.songsList.length > 1
+      ? `
+        <div class="pt-3 border-t border-slate-100 space-y-1.5">
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-400">Canciones guardadas (${state.songsList.length})</span>
+          <div class="flex flex-wrap gap-1.5">
+            ${state.songsList
+              .map((s, idx) => {
+                const active = idx === state.selectedSongIndex;
+                return `<button type="button" data-select-song="${idx}" class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                  active ? 'bg-pink-600 text-white border-pink-600' : 'bg-slate-50 hover:bg-pink-50 text-slate-700 border-slate-200'
+                }">🎵 ${escapeHtml(s.title)}</button>`;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
 
   const songCardHtml = song
     ? (() => {
         const q = encodeURIComponent(`${song.title} ${song.artist}`);
-        const ytUrl = `https://www.youtube.com/results?search_query=${q}+lyrics`;
-        const spUrl = `https://open.spotify.com/search/${q}`;
         return `
           <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-3.5">
             <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div>
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-pink-50 text-pink-700 border border-pink-200">
-                  🎵 Canción para tu nivel (${escapeHtml(state.profile?.englishLevel || 'A1')})
+                  🎵 Canción · Nivel ${escapeHtml(state.profile?.englishLevel || 'A1')}
                 </span>
                 <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(song.title)}</h3>
                 <p class="text-sm font-semibold text-indigo-600">${escapeHtml(song.artist)}</p>
               </div>
               <div class="flex flex-wrap gap-2 shrink-0">
-                <a href="${ytUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">▶ YouTube</a>
-                <a href="${spUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">🎧 Spotify</a>
+                <a href="https://www.youtube.com/results?search_query=${q}+lyrics" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">▶ YouTube</a>
+                <a href="https://open.spotify.com/search/${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">🎧 Spotify</a>
               </div>
             </div>
-
             <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(song.reasonEs)}</p>
-
             <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
               <span class="block text-[11px] font-bold uppercase text-indigo-600 mb-1">Frase clave de la canción</span>
               <div class="flex items-start justify-between gap-2">
@@ -1982,95 +2422,139 @@ function renderMediaSection() {
                 <p id="song-lyric-es" class="hidden mt-1 text-xs text-slate-500">${escapeHtml(song.keyLyricEs)}</p>
               </div>
             </div>
+            ${songListChips}
           </article>
         `;
       })()
-    : `
-      <div class="vocab-card rounded-2xl p-6 text-center text-sm text-slate-500">
-        Pulsa <strong class="text-pink-600">🎵 Otra canción</strong> o genera tu Lección de Hoy para recibir una canción adaptada a tu nivel.
-      </div>
-    `;
+    : `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-slate-500">Pulsa <strong class="text-pink-600">🎵 Otra canción</strong> o genera tu Lección de Hoy.</div>`;
 
-  const seriesCardHtml = watch
-    ? (() => {
-        const q = encodeURIComponent(watch.title);
-        return `
-          <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4 border-2 border-indigo-200">
-            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                    🎬 ${escapeHtml(watch.format || 'Serie / Película')} · Nivel ${escapeHtml(state.profile?.englishLevel || 'A1')}
-                  </span>
-                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                    En curso (ver de principio a fin)
-                  </span>
-                </div>
-                <h3 class="mt-2 text-2xl font-extrabold text-slate-900">${escapeHtml(watch.title)}</h3>
-                <p class="text-xs text-slate-500 mt-0.5">Plataforma sugerida: <strong class="text-slate-800">${escapeHtml(watch.platform || 'Streaming')}</strong></p>
-              </div>
-              <button id="complete-series-btn" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shrink-0">
-                ✓ Marcar como terminada
-              </button>
-            </div>
-
-            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(watch.reasonEs)}</p>
-
-            <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-900">
-              💡 <strong>Cómo verla para aprender más:</strong> ${escapeHtml(watch.studyTipEs)}
-            </div>
-
-            <div>
-              <span class="block text-[11px] font-semibold text-slate-400 mb-2">Buscar directamente en:</span>
-              <div class="flex flex-wrap gap-2">
-                <a href="https://www.netflix.com/search?q=${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">Netflix</a>
-                <a href="https://www.disneyplus.com/search?q=${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition">Disney+</a>
-                <a href="https://www.primevideo.com/search?phrase=${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">Prime Video</a>
-                <a href="https://www.youtube.com/results?search_query=${q}+english" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">YouTube</a>
-                <a href="https://open.spotify.com/search/${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Spotify</a>
-              </div>
-            </div>
-          </article>
-        `;
-      })()
-    : `
-      <div class="vocab-card rounded-2xl p-6 text-center space-y-2">
-        <p class="text-sm font-semibold text-slate-700">No tienes ninguna serie o película en curso.</p>
-        <p class="text-xs text-slate-500">
-          Pulsa <strong class="text-indigo-600">🎬 Recomendar serie / película</strong> arriba para que te asigne una acorde a tu nivel y tus géneros favoritos. No se generará otra hasta que la marques como terminada.
-        </p>
-      </div>
-    `;
-
-  const completedHtml =
-    state.completedSeries.length > 0
+  // 2. BLOQUE VIDEOS CORTOS (<10 MIN) YOUTUBE PODCAST
+  const video = state.shortVideosList[state.selectedVideoIndex] || state.shortVideosList[0] || null;
+  const videoListChips =
+    state.shortVideosList.length > 1
       ? `
-        <div class="vocab-card rounded-2xl p-4 space-y-2">
-          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Terminadas (${state.completedSeries.length})</h4>
-          <div class="flex flex-wrap gap-2">
-            ${state.completedSeries
-              .map(
-                (s) =>
-                  `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ ${escapeHtml(s.title)}</span>`
-              )
+        <div class="pt-3 border-t border-slate-100 space-y-1.5">
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-400">Videos cortos guardados (${state.shortVideosList.length})</span>
+          <div class="flex flex-wrap gap-1.5">
+            ${state.shortVideosList
+              .map((v, idx) => {
+                const active = idx === state.selectedVideoIndex;
+                return `<button type="button" data-select-video="${idx}" class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                  active ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 hover:bg-rose-50 text-slate-700 border-slate-200'
+                }">🎥 ${escapeHtml(v.title)}</button>`;
+              })
               .join('')}
           </div>
         </div>
       `
       : '';
 
-  el.mediaContainer.innerHTML = songCardHtml + seriesCardHtml + completedHtml;
+  const videoCardHtml = video
+    ? (() => {
+        const ytQuery = encodeURIComponent(video.searchQuery || `${video.title} ${video.channel}`);
+        return `
+          <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                  🎥 Video / Podcast corto (${escapeHtml(video.durationEs || '≤10 min')})
+                </span>
+                <h3 class="mt-2 text-lg font-extrabold text-slate-900">${escapeHtml(video.title)}</h3>
+                <p class="text-xs font-semibold text-indigo-600">Canal: ${escapeHtml(video.channel || 'YouTube')}</p>
+              </div>
+              <a href="https://www.youtube.com/results?search_query=${ytQuery}" target="_blank" rel="noopener noreferrer"
+                class="shrink-0 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">
+                ▶ Ver en YouTube
+              </a>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(video.reasonEs)}</p>
+            <p class="text-xs text-indigo-900 bg-indigo-50/70 border border-indigo-100 rounded-xl px-3 py-2">💡 ${escapeHtml(video.studyTipEs)}</p>
+            ${videoListChips}
+          </article>
+        `;
+      })()
+    : `<div class="vocab-card rounded-2xl p-5 text-center text-xs text-slate-500">Pulsa <strong class="text-rose-600">🎥 Video corto (&lt;10 min)</strong> arriba para recibir un podcast/video corto de YouTube acorde a tu nivel.</div>`;
+
+  // 3. BLOQUE SERIE / PELÍCULA EN CURSO + HISTORIAL CLICABLE
+  const seriesToShow =
+    state.selectedCompletedSeriesIndex >= 0
+      ? state.completedSeries[state.selectedCompletedSeriesIndex]
+      : state.activeSeries;
+  const isShowingCompleted = state.selectedCompletedSeriesIndex >= 0 && Boolean(seriesToShow);
+
+  const seriesCardHtml = seriesToShow
+    ? renderSeriesDetailCard(seriesToShow, isShowingCompleted)
+    : `
+      <div class="vocab-card rounded-2xl p-6 text-center space-y-2">
+        <p class="text-sm font-semibold text-slate-700">No tienes ninguna serie o película en curso.</p>
+        <p class="text-xs text-slate-500">Pulsa <strong class="text-indigo-600">🎬 Recomendar serie / película</strong> arriba. Se sincroniza entre tu celular y PC y no cambia hasta marcarla como terminada.</p>
+      </div>
+    `;
+
+  const completedHtml =
+    state.completedSeries.length > 0 || state.activeSeries
+      ? `
+        <div class="vocab-card rounded-2xl p-4 space-y-2">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Tus Series y Películas — Toca para abrir su tarjeta</h4>
+          <div class="flex flex-wrap gap-2">
+            ${
+              state.activeSeries
+                ? `<button type="button" data-open-series="-1" class="px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                    state.selectedCompletedSeriesIndex === -1
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                  }">▶ En curso: ${escapeHtml(state.activeSeries.title)}</button>`
+                : ''
+            }
+            ${state.completedSeries
+              .map((s, idx) => {
+                const active = state.selectedCompletedSeriesIndex === idx;
+                return `<button type="button" data-open-series="${idx}" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                }">✓ ${escapeHtml(s.title)}</button>`;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+  el.mediaContainer.innerHTML = songCardHtml + videoCardHtml + seriesCardHtml + completedHtml;
+
+  el.mediaContainer.querySelectorAll('[data-select-song]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedSongIndex = Number(btn.dataset.selectSong);
+      renderMediaSection();
+    });
+  });
+
+  el.mediaContainer.querySelectorAll('[data-select-video]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedVideoIndex = Number(btn.dataset.selectVideo);
+      renderMediaSection();
+    });
+  });
+
+  el.mediaContainer.querySelectorAll('[data-open-series]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedCompletedSeriesIndex = Number(btn.dataset.openSeries);
+      renderMediaSection();
+    });
+  });
 
   document.getElementById('complete-series-btn')?.addEventListener('click', () => {
     if (!state.activeSeries) return;
     state.completedSeries.unshift({
-      title: state.activeSeries.title,
+      ...state.activeSeries,
       finishedAt: getLocalDateString(),
     });
     state.activeSeries = null;
+    state.selectedCompletedSeriesIndex = -1;
     saveMediaState();
     renderMediaSection();
-    showToast('¡Genial! Serie marcada como terminada. Ya puedes pedir una nueva recomendación.', 'success');
+    showToast('¡Genial! Serie marcada como terminada y sincronizada. Ya puedes pedir otra.', 'success');
   });
 }
 
@@ -2155,6 +2639,11 @@ async function handleGradeMonologue(e) {
     });
     state.monologue.evaluation = evaluation;
     renderMonologueEvaluation();
+
+    // Si hubo errores en el Monólogo, convertirlos automáticamente en Lección Extra + Tarjetas SM-2
+    if (Array.isArray(evaluation.mistakes) && evaluation.mistakes.length > 0) {
+      await convertMistakesToExtraLessonAndCards('Monólogo', topic, evaluation.mistakes);
+    }
   } catch (error) {
     showToast(error.message, 'error');
     el.monologueResultBox.innerHTML = '';

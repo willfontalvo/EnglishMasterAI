@@ -19,8 +19,8 @@ import {
   updateDoc,
   where,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { db } from './firebase-config.js?v=9';
-import { createInitialSm2, getLocalDateString } from './sm2.js?v=9';
+import { db } from './firebase-config.js?v=10';
+import { createInitialSm2, getLocalDateString } from './sm2.js?v=10';
 
 export const DEFAULT_PROFILE = {
   name: '',
@@ -349,6 +349,46 @@ export function parseTenseExamples(item) {
     participle: { en: participleEn, es: participleEs },
     hasAllTenses: enParts.length >= 3,
   };
+}
+
+/**
+ * Lee un documento de estado sincronizado entre celular y PC en `users/{uid}/appData/{docId}`.
+ * @param {string} uid
+ * @param {'readings' | 'media' | 'preferences' | 'lessonMeta' | 'extraLessons'} docId
+ * @returns {Promise<{ items?: Array<any>, data?: object } | null>}
+ */
+export async function getUserAppData(uid, docId) {
+  try {
+    const ref = doc(db, 'users', uid, 'appData', docId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    return snap.data();
+  } catch (err) {
+    console.warn(`No se pudo leer appData/${docId}:`, err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Guarda estado sincronizado entre celular y PC en `users/{uid}/appData/{docId}`.
+ * @param {string} uid
+ * @param {'readings' | 'media' | 'preferences' | 'lessonMeta' | 'extraLessons'} docId
+ * @param {{ items?: Array<any>, data?: object }} payload
+ */
+export async function saveUserAppData(uid, docId, payload) {
+  try {
+    const ref = doc(db, 'users', uid, 'appData', docId);
+    const record = { updatedAt: serverTimestamp() };
+    if (Array.isArray(payload.items)) {
+      record.items = payload.items.slice(0, 100);
+    }
+    if (payload.data && typeof payload.data === 'object') {
+      record.data = payload.data;
+    }
+    await setDoc(ref, record, { merge: false });
+  } catch (err) {
+    console.warn(`No se pudo guardar appData/${docId}:`, err?.message || err);
+  }
 }
 
 function clampInt(value, min, max, fallback) {

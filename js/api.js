@@ -2,7 +2,7 @@
  * Cliente HTTP hacia el Proxy Seguro en Google Apps Script (`Code.gs`).
  */
 
-import { GAS_PROXY_URL, isGasConfigured } from './firebase-config.js?v=9';
+import { GAS_PROXY_URL, isGasConfigured } from './firebase-config.js?v=10';
 
 async function postToProxy(bodyObj) {
   if (!isGasConfigured()) {
@@ -59,6 +59,7 @@ export async function requestDailyVocabulary({
     lessonTitle: data.lessonTitle || 'Lección diaria personalizada',
     words: Array.isArray(data.words) ? data.words : [],
     sentences: Array.isArray(data.sentences) ? data.sentences : [],
+    grammarTips: Array.isArray(data.grammarTips) ? data.grammarTips : [],
     mediaRecommendations: data.mediaRecommendations || null,
   };
 }

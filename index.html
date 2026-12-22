@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="./css/styles.css?v=9" />
+  <link rel="stylesheet" href="./css/styles.css?v=10" />
 </head>
 <body class="antialiased selection:bg-indigo-100 selection:text-indigo-900">
 
@@ -394,6 +394,12 @@
               <div id="today-cards-container" class="space-y-3.5"></div>
             </div>
           </div>
+
+          <!-- Consejos de Gramática de la Lección -->
+          <div id="lesson-grammar-tips" class="hidden space-y-3"></div>
+
+          <!-- Lecciones Extra generadas automáticamente de errores en Monólogo y Roleplay -->
+          <div id="extra-lessons-container" class="hidden space-y-3"></div>
         </section>
 
         <!-- 3. ROLEPLAY (4 participaciones IA + 4 usuario) -->
@@ -487,10 +493,13 @@
               </p>
             </div>
             <div class="flex flex-wrap gap-2 shrink-0">
-              <button id="refresh-song-btn" type="button" class="px-4 py-2.5 rounded-xl bg-pink-50 hover:bg-pink-100 border border-pink-200 text-pink-700 text-xs font-semibold transition">
+              <button id="refresh-song-btn" type="button" class="px-3.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 border border-pink-200 text-pink-700 text-xs font-semibold transition">
                 🎵 Otra canción
               </button>
-              <button id="recommend-series-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-xs font-semibold">
+              <button id="refresh-video-btn" type="button" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold transition">
+                🎥 Video corto (&lt;10 min)
+              </button>
+              <button id="recommend-series-btn" type="button" class="btn-brand px-3.5 py-2 rounded-xl text-xs font-semibold">
                 🎬 Recomendar serie / película
               </button>
             </div>
@@ -513,9 +522,10 @@
             </button>
           </div>
 
+          <div id="reading-list-container" class="hidden vocab-card rounded-2xl p-4 space-y-2"></div>
           <div id="reading-container" class="space-y-4">
             <div class="vocab-card rounded-2xl p-8 text-center text-sm text-slate-500">
-              Pulsa <strong class="text-indigo-600">Nueva lectura</strong> para generar una historia corta basada en tus géneros favoritos (puedes elegir tus géneros en <strong>Configuración</strong>).
+              Pulsa <strong class="text-indigo-600">Nueva lectura</strong> para generar una historia corta basada en tus géneros favoritos (se guardan todas en lista y se sincronizan entre tu celular y PC).
             </div>
           </div>
         </section>
@@ -743,26 +753,51 @@
       </div>
     </main>
 
-    <!-- Barra de navegación inferior móvil -->
-    <nav class="bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 px-1 pt-2" aria-label="Navegación móvil">
-      <button type="button" data-tab-target="dashboard" class="mobile-nav-btn nav-btn active flex flex-col items-center gap-1 py-1">
-        <span class="text-[11px] font-semibold">Inicio</span>
+    <!-- Barra de navegación inferior móvil DESLIZABLE con TODAS las secciones -->
+    <nav class="bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center overflow-x-auto gap-1 px-2 pt-2" aria-label="Navegación móvil">
+      <button type="button" data-tab-target="dashboard" class="mobile-nav-btn nav-btn active shrink-0 min-w-[66px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Inicio</span>
         <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="lessons" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
-        <span class="text-[11px] font-semibold">Lecciones</span>
+      <button type="button" data-tab-target="lessons" class="mobile-nav-btn nav-btn shrink-0 min-w-[74px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Lecciones</span>
         <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="roleplay" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
-        <span class="text-[11px] font-semibold">Roleplay</span>
+      <button type="button" data-tab-target="reading" class="mobile-nav-btn nav-btn shrink-0 min-w-[68px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Lectura</span>
         <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="exams" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
-        <span class="text-[11px] font-semibold">Exámenes</span>
+      <button type="button" data-tab-target="roleplay" class="mobile-nav-btn nav-btn shrink-0 min-w-[72px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Roleplay</span>
         <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="howtosay" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
-        <span class="text-[11px] font-semibold">¿Cómo...?</span>
+      <button type="button" data-tab-target="monologue" class="mobile-nav-btn nav-btn shrink-0 min-w-[76px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Monólogo</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="exams" class="mobile-nav-btn nav-btn shrink-0 min-w-[76px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Exámenes</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="howtosay" class="mobile-nav-btn nav-btn shrink-0 min-w-[76px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">¿Cómo...?</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="media" class="mobile-nav-btn nav-btn shrink-0 min-w-[80px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Música/TV</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="progress" class="mobile-nav-btn nav-btn relative shrink-0 min-w-[74px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Progreso</span>
+        <span data-due-badge class="hidden absolute -top-0.5 right-1 px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-rose-500 text-white">0</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="profile" class="mobile-nav-btn nav-btn shrink-0 min-w-[64px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Perfil</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="settings" class="mobile-nav-btn nav-btn shrink-0 min-w-[70px] flex flex-col items-center gap-1 py-1 px-2">
+        <span class="text-[11px] font-semibold whitespace-nowrap">Config.</span>
         <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
     </nav>
@@ -771,6 +806,6 @@
   <div id="dict-tooltip" class="hidden" role="tooltip"></div>
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/ui.js?v=9"></script>
+  <script type="module" src="./js/ui.js?v=10"></script>
 </body>
 </html>

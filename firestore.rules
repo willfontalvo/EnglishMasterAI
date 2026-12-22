@@ -39,6 +39,13 @@ rules_version = '2';
 //          - nextReviewDate: string (required, exact 10 chars, YYYY-MM-DD) - next scheduled review date
 //      - createdAt: timestamp (required, IMMUTABLE) - creation timestamp
 //
+// 3. Collection: users/{userId}/appData/{docId}
+//    Document ID: 'readings' | 'media' | 'preferences' | 'lessonMeta' | 'extraLessons'
+//    Fields (at least one of 'items' or 'data' is required):
+//      - items: list (optional, max 100 items) - list payload for cross-device sync
+//      - data: map (optional) - structured map payload for cross-device sync
+//      - updatedAt: timestamp (optional) - last sync update timestamp
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -142,6 +149,11 @@ service cloud.firestore {
         isValidDateYMD(sm2.nextReviewDate);
     }
 
+    // Validate allowed appData document IDs
+    function isValidAppDataDocId(docId) {
+      return docId in ['readings', 'media', 'preferences', 'lessonMeta', 'extraLessons'];
+    }
+
     // ===============================================================
     // Domain Validators (Used in BOTH create and update)
     // ===============================================================
@@ -203,6 +215,14 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidAppData(doc) {
+      return hasOnlyAllowedFields(['items', 'data', 'updatedAt']) &&
+        ('items' in doc || 'data' in doc) &&
+        (!('items' in doc) || (doc.items is list && doc.items.size() <= 100)) &&
+        (!('data' in doc) || doc.data is map) &&
+        (!('updatedAt' in doc) || doc.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -222,6 +242,18 @@ service cloud.firestore {
         isValidVocabularyWord(request.resource.data) &&
         areImmutableFieldsUnchanged(['word', 'createdAt']);
       allow delete: if isOwner(userId);
+    }
+
+    // User cross-device app state sync documents
+    match /users/{userId}/appData/{docId} {
+      allow read: if isOwner(userId) && isValidAppDataDocId(docId);
+      allow create: if isOwner(userId) &&
+        isValidAppDataDocId(docId) &&
+        isValidAppData(request.resource.data);
+      allow update: if isOwner(userId) &&
+        isValidAppDataDocId(docId) &&
+        isValidAppData(request.resource.data);
+      allow delete: if isOwner(userId) && isValidAppDataDocId(docId);
     }
 
     // Default deny all other paths

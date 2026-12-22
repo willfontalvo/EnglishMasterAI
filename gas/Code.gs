@@ -161,9 +161,16 @@ function handleGenerateVocabulary(apiKey, model, payload) {
     '- Incluye "tenseExamples": { "baseEn", "baseEs", "pastEn", "pastEs", "participleEn", "participleEs" } con una oración corta y natural (nivel ' + level + ', máximo 120 caracteres cada una) aplicada a su profesión/rutina usando el verbo en PRESENTE (base), PASADO (past) y PARTICIPIO (ej. "I have ..." o voz pasiva).',
     '- Para "noun", pon "forms": null y "tenseExamples": null, usando "exampleContext" y "exampleTranslation".',
     '',
+    'IMPORTANTE PARA PRONOMBRES Y VARIEDAD:',
+    '- NO uses solo primera persona ("I"). Alterna los ejemplos y las 5 oraciones cotidianas usando TODOS los pronombres: I, you, he, she, it, we, they (incluyendo tercera persona singular con -s en presente, ej. "He checks the oil", "She runs the query", "They washed the dishes", "It works well").',
+    '',
     'PARTE 2 — 5 ORACIONES COTIDIANAS DIARIAS ("sentences", exactamente ' + sentenceCount + ' oraciones):',
-    '- Crea ' + sentenceCount + ' oraciones completas y súper útiles de la vida cotidiana y su rutina (ej. casa, comidas, trabajo, transporte, descanso), máximo 90 caracteres en "english".',
+    '- Crea ' + sentenceCount + ' oraciones completas y súper útiles de la vida cotidiana y su rutina usando diferentes personas (I, you, he, she, we, they), máximo 90 caracteres en "english".',
     '- Cada oración incluye: "english", "spanish", "phonetic", "situation" (ej. "En casa", "En el trabajo", "Comida"), "exampleContext" (variación o mini diálogo en inglés) y "exampleTranslation" (traducción al español).',
+    '',
+    'PARTE 2B — CONSEJOS DE GRAMÁTICA DE ESTA LECCIÓN ("grammarTips", exactamente 3 consejos):',
+    '- Da 3 consejos prácticos de gramática inglesa muy útiles para hispanohablantes (ej. "night siempre va con at -> at night, error común decir in night"; "he/she/it llevan -s en presente"; "preposiciones in/on/at"; uso de auxiliares do/does/did).',
+    '- Cada consejo tiene: "titleEs" (título corto), "ruleEs" (explicación clara de 1-2 frases en español), "wrongExample" (error típico, ej. "in night"), "rightExample" (forma correcta, ej. "at night").',
     '',
     'PARTE 3 — RECOMENDACIÓN DE INMERSIÓN ("mediaRecommendations") PARA ESTA LECCIÓN:',
     '- "song": recomienda 1 canción REAL y conocida en inglés adecuada para nivel ' + level + ' (ritmo claro, buena pronunciación): incluye "title", "artist", "reasonEs" (por qué ayuda hoy), "keyLyricEn" (1 frase famosa de la letra en inglés) y "keyLyricEs" (traducción al español).',
@@ -255,6 +262,19 @@ function handleGenerateVocabulary(apiKey, model, payload) {
           required: ['english', 'spanish', 'phonetic', 'situation', 'exampleContext', 'exampleTranslation'],
         },
       },
+      grammarTips: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            titleEs: { type: 'STRING' },
+            ruleEs: { type: 'STRING' },
+            wrongExample: { type: 'STRING' },
+            rightExample: { type: 'STRING' },
+          },
+          required: ['titleEs', 'ruleEs', 'wrongExample', 'rightExample'],
+        },
+      },
       mediaRecommendations: {
         type: 'OBJECT',
         properties: {
@@ -284,7 +304,7 @@ function handleGenerateVocabulary(apiKey, model, payload) {
         required: ['song', 'watchOrListen'],
       },
     },
-    required: ['lessonTitle', 'words', 'sentences', 'mediaRecommendations'],
+    required: ['lessonTitle', 'words', 'sentences', 'grammarTips', 'mediaRecommendations'],
   };
 
   var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.7);
@@ -308,6 +328,7 @@ function handleGenerateVocabulary(apiKey, model, payload) {
     lessonTitle: String(parsed.lessonTitle || 'Lección diaria personalizada').trim(),
     words: filteredWords,
     sentences: filteredSentences,
+    grammarTips: Array.isArray(parsed.grammarTips) ? parsed.grammarTips : [],
     mediaRecommendations: parsed.mediaRecommendations || null,
   });
 }
@@ -340,8 +361,8 @@ function handleRoleplayTurn(apiKey, model, payload) {
     historyText,
     '',
     isFinished
-      ? 'El estudiante acaba de completar su 4ta y última participación (4/4). Cierra el roleplay de forma amigable con un feedback final en ESPAÑOL: destaca aciertos, corrige suavemente errores si hubo, y da una calificación sobre 100.'
-      : 'Es el turno de la IA (participación ' + (userTurnNumber + 1) + ' de 4). Responde en inglés natural de nivel ' + level + ' (1 o 2 frases cortas), intentando incluir alguna palabra de la lección y haciendo una pregunta clara para que el estudiante responda. Incluye también la traducción al español, un tip breve si hubo algo que corregir del mensaje anterior (o cadena vacía al inicio), y una sugerencia corta de respuesta en inglés para ayudarle.',
+      ? 'El estudiante acaba de completar su 4ta y última participación (4/4). Cierra el roleplay de forma amigable con un feedback final en ESPAÑOL: destaca aciertos, corrige suavemente errores si hubo, da una calificación sobre 100, y devuelve en "mistakes" los errores concretos cometidos por el estudiante durante el roleplay (si hubo) para convertirlos en tarjetas de repaso.'
+      : 'Es el turno de la IA (participación ' + (userTurnNumber + 1) + ' de 4). Responde en inglés natural de nivel ' + level + ' (1 o 2 frases cortas), intentando incluir alguna palabra de la lección y haciendo una pregunta clara para que el estudiante responda. Incluye también la traducción al español, un tip breve si hubo algo que corregir del mensaje anterior (o cadena vacía al inicio), una sugerencia corta de respuesta en inglés, y en "mistakes" cualquier error gramatical del último mensaje del estudiante (vacío si estuvo bien).',
   ].join('\n');
 
   var schema = {
@@ -355,6 +376,19 @@ function handleRoleplayTurn(apiKey, model, payload) {
       isFinished: { type: 'BOOLEAN' },
       finalScore: { type: 'INTEGER' },
       finalFeedbackEs: { type: 'STRING' },
+      mistakes: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            original: { type: 'STRING' },
+            correction: { type: 'STRING' },
+            explanationEs: { type: 'STRING' },
+            phoneticEs: { type: 'STRING' },
+          },
+          required: ['original', 'correction', 'explanationEs', 'phoneticEs'],
+        },
+      },
     },
     required: [
       'scenarioTitle',
@@ -365,6 +399,7 @@ function handleRoleplayTurn(apiKey, model, payload) {
       'isFinished',
       'finalScore',
       'finalFeedbackEs',
+      'mistakes',
     ],
   };
 
@@ -525,9 +560,10 @@ function handleRecommendMedia(apiKey, model, payload) {
     'Vocabulario reciente: ' + (lessonWords.join(', ') || 'inglés cotidiano'),
     excludeTitles.length > 0 ? 'PROHIBIDO repetir estos títulos ya vistos/recomendados: ' + excludeTitles.join(', ') : '',
     '',
-    'Modo solicitado: ' + mode,
+    'Modo solicitado: ' + mode + ' ("song" | "series" | "video" | "both")',
     '1. "song": 1 canción REAL y conocida en inglés con pronunciación clara y velocidad adecuada para nivel ' + level + ' ("title", "artist", "reasonEs", "keyLyricEn", "keyLyricEs").',
-    '2. "watchOrListen": 1 Serie de TV, Película o Podcast REAL en inglés que encaje con los géneros favoritos (' + genres + ') y sea 100% comprensible para nivel ' + level + ' ("title", "format": "Serie de TV" | "Película" | "Podcast", "platform": ej. "Netflix", "Disney+", "Prime Video", "YouTube", "Spotify", "reasonEs", "studyTipEs").',
+    '2. "watchOrListen": 1 Serie de TV o Película REAL en inglés que encaje con los géneros favoritos (' + genres + ') y sea 100% comprensible para nivel ' + level + ' ("title", "format": "Serie de TV" | "Película", "platform": ej. "Netflix", "HBO Max", "Disney+", "Prime Video", "Apple TV+", "YouTube", "reasonEs", "studyTipEs").',
+    '3. "shortVideo": 1 video corto de YouTube o episodio de podcast en YouTube de MÁXIMO 10 MINUTOS (REAL y educativo/entretenido para nivel ' + level + ', ej. BBC Learning English 6 Minute English, English with Lucy, TED-Ed, StoryLearning, Easy English): incluye "title", "channel", "durationEs" (ej. "6 min" o "8 min"), "searchQuery" (términos exactos para encontrarlo en YouTube), "reasonEs" y "studyTipEs".',
   ].join('\n');
 
   var schema = {
@@ -555,8 +591,20 @@ function handleRecommendMedia(apiKey, model, payload) {
         },
         required: ['title', 'format', 'platform', 'reasonEs', 'studyTipEs'],
       },
+      shortVideo: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING' },
+          channel: { type: 'STRING' },
+          durationEs: { type: 'STRING' },
+          searchQuery: { type: 'STRING' },
+          reasonEs: { type: 'STRING' },
+          studyTipEs: { type: 'STRING' },
+        },
+        required: ['title', 'channel', 'durationEs', 'searchQuery', 'reasonEs', 'studyTipEs'],
+      },
     },
-    required: ['song', 'watchOrListen'],
+    required: ['song', 'watchOrListen', 'shortVideo'],
   };
 
   var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.85);
@@ -636,7 +684,7 @@ function handleGradeMonologue(apiKey, model, payload) {
     '- "score": puntaje entero de 0 a 100 según gramática, coherencia y nivel ' + level + '.',
     '- "correctedTextEn": versión corregida y natural en inglés del monólogo completo del estudiante.',
     '- "strengthsEs": qué hizo bien el estudiante (1-2 frases en español).',
-    '- "mistakes": arreglo de errores concretos encontrados (puede estar vacío si está perfecto). Cada error tiene: "original" (fragmento con error), "correction" (forma correcta en inglés) y "explanationEs" (explicación clara y sencilla en español).',
+    '- "mistakes": arreglo de errores concretos encontrados (puede estar vacío si está perfecto). Cada error tiene: "original" (fragmento con error), "correction" (forma correcta en inglés, máximo 90 caracteres), "explanationEs" (explicación clara y sencilla en español) y "phoneticEs" (pronunciación de la corrección usando SOLO alfabeto español, sin IPA).',
     '- "tipEs": 1 consejo práctico de gramática para mejorar su próximo monólogo.',
   ].join('\n');
 
@@ -654,8 +702,9 @@ function handleGradeMonologue(apiKey, model, payload) {
             original: { type: 'STRING' },
             correction: { type: 'STRING' },
             explanationEs: { type: 'STRING' },
+            phoneticEs: { type: 'STRING' },
           },
-          required: ['original', 'correction', 'explanationEs'],
+          required: ['original', 'correction', 'explanationEs', 'phoneticEs'],
         },
       },
       tipEs: { type: 'STRING' },
