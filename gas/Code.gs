@@ -6,7 +6,7 @@
  * 2. Agrega las siguientes propiedades:
  *    - GEMINI_API_KEY : Tu clave de API de Google AI Studio.
  *    - ALLOWED_EMAILS : Los 2 correos autorizados separados por coma (ej. correo1@gmail.com,correo2@gmail.com).
- *    - GEMINI_MODEL   : (Opcional) Por defecto usa "gemini-2.5-flash".
+ *    - GEMINI_MODEL   : (Opcional) Por defecto usa "gemini-3.5-flash-lite".
  * 3. Implementa como Aplicación Web:
  *    - Ejecutar como: Yo (tu cuenta de Google).
  *    - Quién tiene acceso: Cualquier usuario.
@@ -17,7 +17,7 @@
  * (petición CORS simple sin preflight OPTIONS).
  */
 
-var DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 var MAX_WORDS_PER_REQUEST = 15;
 
 /**

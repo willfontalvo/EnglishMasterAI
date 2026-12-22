@@ -71,7 +71,7 @@ Este proxy mantiene tu **API Key de Gemini 100% oculta** fuera de GitHub Pages y
      | :--- | :--- |
      | `GEMINI_API_KEY` | Tu clave de API de Google AI Studio |
      | `ALLOWED_EMAILS` | `tu-correo@gmail.com,correo-esposa@gmail.com` (separados por coma, sin espacios extra) |
-     | `GEMINI_MODEL` *(opcional)* | `gemini-2.5-flash` (valor por defecto si se omite) |
+     | `GEMINI_MODEL` *(opcional)* | `gemini-3.5-flash-lite` (valor por defecto si se omite) |
    - Pulsa **Guardar propiedades de la secuencia de comandos**.
 5. **Implementar como Aplicación Web:**
    - Haz clic en **Implementar → Nueva implementación**.
