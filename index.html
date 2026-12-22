@@ -62,10 +62,10 @@
   </main>
 
   <!-- APLICACIÓN PRINCIPAL -->
-  <div id="app-shell" class="hidden min-h-dvh flex flex-col lg:flex-row">
+  <div id="app-shell" class="hidden min-h-dvh flex flex-col md:flex-row">
 
     <!-- SIDEBAR DESKTOP (Exactamente como la imagen English Master AI) -->
-    <aside class="app-sidebar hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 z-30 p-5 justify-between">
+    <aside class="app-sidebar hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 md:left-0 z-30 p-5 justify-between">
       <div>
         <div class="flex items-center gap-3 px-2 mb-7">
           <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex flex-col items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0">
@@ -148,7 +148,7 @@
     </aside>
 
     <!-- HEADER MÓVIL -->
-    <header class="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+    <header class="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
       <div class="px-4 h-14 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center font-extrabold text-xs shrink-0">
@@ -169,8 +169,8 @@
     </header>
 
     <!-- CONTENIDO PRINCIPAL -->
-    <main class="flex-1 lg:pl-64">
-      <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-12">
+    <main class="flex-1 md:pl-64">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
 
         <!-- 1. INICIO (DASHBOARD) -->
         <section id="tab-dashboard" class="view-panel space-y-6">
@@ -588,7 +588,7 @@
     </main>
 
     <!-- Barra de navegación inferior móvil -->
-    <nav class="bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 px-1 pt-2" aria-label="Navegación móvil">
+    <nav class="bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 px-1 pt-2" aria-label="Navegación móvil">
       <button type="button" data-tab-target="dashboard" class="mobile-nav-btn nav-btn active flex flex-col items-center gap-1 py-1">
         <span class="text-[11px] font-semibold">Inicio</span>
         <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
@@ -614,6 +614,6 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/ui.js?v=4"></script>
+  <script type="module" src="./js/ui.js?v=5"></script>
 </body>
 </html>

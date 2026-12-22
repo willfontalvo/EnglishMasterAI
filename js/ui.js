@@ -26,7 +26,7 @@ import {
   requestLessonExam,
   requestRoleplayTurn,
 } from './api.js';
-import { calculateSm2, previewSm2Intervals } from './sm2.js';
+import { calculateSm2, getLocalDateString, previewSm2Intervals } from './sm2.js';
 
 const TYPE_META = {
   irregular_verb: {
@@ -430,6 +430,9 @@ async function loadUserData() {
     state.reviewIndex = 0;
     state.reviewRevealed = false;
 
+    // Reconstruir automáticamente la lección generada HOY desde Firestore + restaurar progreso Anki
+    restoreTodayLessonFromAllWords();
+
     renderHeader();
     renderStats();
     populateProfileForm();
@@ -537,6 +540,61 @@ function renderStats() {
       badge.classList.add('hidden');
     }
   });
+}
+
+// --- Persistencia de la Lección de Hoy al recargar la página ---
+function getTodayStudyStorageKey() {
+  if (!state.user) return '';
+  return `vocab_study_state_${state.user.uid}_${getLocalDateString()}`;
+}
+
+function saveTodayStudyProgress() {
+  const key = getTodayStudyStorageKey();
+  if (!key) return;
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      studyIndex: state.studyIndex,
+      studyCompleted: state.studyCompleted,
+      studyMode: state.studyMode,
+    })
+  );
+}
+
+function restoreTodayLessonFromAllWords() {
+  const todayStr = getLocalDateString();
+  const todayItems = state.allWords.filter((item) => {
+    const raw = item.createdAt;
+    if (!raw) return false;
+    const dateObj = typeof raw.toDate === 'function' ? raw.toDate() : new Date(raw);
+    if (Number.isNaN(dateObj.getTime())) return false;
+    return getLocalDateString(dateObj) === todayStr;
+  });
+
+  // Mantener orden de creación (antiguo -> nuevo) para que coincida con la sesión original
+  todayItems.reverse();
+
+  state.todayGenerated = todayItems.filter((it) => it.type !== 'expression');
+  state.todaySentences = todayItems.filter((it) => it.type === 'expression');
+
+  const key = getTodayStudyStorageKey();
+  const deckLen = state.todayGenerated.length + state.todaySentences.length;
+  if (key && deckLen > 0) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (saved) {
+        state.studyIndex = Math.min(Math.max(0, Number(saved.studyIndex) || 0), deckLen - 1);
+        state.studyCompleted = Boolean(saved.studyCompleted);
+        state.studyMode = saved.studyMode === 'list' ? 'list' : 'anki';
+        return;
+      }
+    } catch {
+      // ignorar JSON corrupto en localStorage
+    }
+  }
+
+  state.studyIndex = 0;
+  state.studyCompleted = false;
 }
 
 // --- LECCIONES (Vocabulario 3 tiempos + 5 Oraciones cotidianas + Anki 1 a 1) ---
@@ -650,6 +708,7 @@ function renderLessonsSection() {
     document.getElementById('restart-today-study-btn')?.addEventListener('click', () => {
       state.studyIndex = 0;
       state.studyCompleted = false;
+      saveTodayStudyProgress();
       renderLessonsSection();
     });
     return;
@@ -680,12 +739,14 @@ function renderLessonsSection() {
   document.getElementById('today-prev-btn')?.addEventListener('click', () => {
     if (state.studyIndex > 0) {
       state.studyIndex -= 1;
+      saveTodayStudyProgress();
       renderLessonsSection();
     }
   });
   document.getElementById('today-understood-btn')?.addEventListener('click', () => {
     if (state.studyIndex + 1 >= deck.length) state.studyCompleted = true;
     else state.studyIndex += 1;
+    saveTodayStudyProgress();
     renderLessonsSection();
   });
 }
@@ -737,6 +798,7 @@ async function handleGenerateLesson() {
       state.studyMode = 'anki';
       state.studyIndex = 0;
       state.studyCompleted = false;
+      saveTodayStudyProgress();
 
       const [allWords, dueWords] = await Promise.all([
         getAllVocabulary(state.user.uid),
