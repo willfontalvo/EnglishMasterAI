@@ -108,6 +108,11 @@
             <span>¿Cómo se dice?</span>
           </button>
 
+          <button type="button" data-tab-target="media" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span>Música y TV</span>
+          </button>
+
           <button type="button" data-tab-target="progress" class="sidebar-nav-btn nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium">
             <span class="flex items-center gap-3">
               <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
@@ -304,6 +309,17 @@
                 </span>
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">Evaluar</span>
               </button>
+
+              <button type="button" data-tab-target="media" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-xl px-2 transition">
+                <span class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-full bg-pink-600 text-white flex items-center justify-center text-xs font-bold">4</span>
+                  <span>
+                    <span class="block text-sm font-semibold text-slate-900">Música, Podcast y Serie de TV</span>
+                    <span class="block text-xs text-slate-500">Inmersión recomendada para tu nivel hoy</span>
+                  </span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-pink-50 text-pink-700">Ver hoy</span>
+              </button>
             </div>
           </div>
         </section>
@@ -427,6 +443,23 @@
           </div>
 
           <div id="howtosay-results" class="space-y-4"></div>
+        </section>
+
+        <!-- 5B. MÚSICA, PODCAST Y SERIE DE TV (INMERSIÓN) -->
+        <section id="tab-media" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">Música, Podcast y Serie de TV</h2>
+              <p class="text-xs text-slate-500 mt-1">
+                Una canción en inglés + un podcast, video o serie de TV recomendados para esta lección y tu nivel.
+              </p>
+            </div>
+            <button id="refresh-media-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold shrink-0">
+              Recomendar otros
+            </button>
+          </div>
+
+          <div id="media-container" class="space-y-4"></div>
         </section>
 
         <!-- 6. PROGRESO (Repaso SM-2 + Biblioteca) -->
@@ -614,6 +647,6 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/ui.js?v=5"></script>
+  <script type="module" src="./js/ui.js?v=6"></script>
 </body>
 </html>

@@ -77,6 +77,9 @@ function doPost(e) {
     if (action === 'how_to_say') {
       return handleHowToSay(apiKey, model, payload);
     }
+    if (action === 'recommend_media') {
+      return handleRecommendMedia(apiKey, model, payload);
+    }
 
     return handleGenerateVocabulary(apiKey, model, payload);
   } catch (error) {
@@ -149,6 +152,10 @@ function handleGenerateVocabulary(apiKey, model, payload) {
     'PARTE 2 — 5 ORACIONES COTIDIANAS DIARIAS ("sentences", exactamente ' + sentenceCount + ' oraciones):',
     '- Crea ' + sentenceCount + ' oraciones completas y súper útiles de la vida cotidiana y su rutina (ej. casa, comidas, trabajo, transporte, descanso), máximo 90 caracteres en "english".',
     '- Cada oración incluye: "english", "spanish", "phonetic", "situation" (ej. "En casa", "En el trabajo", "Comida"), "exampleContext" (variación o mini diálogo en inglés) y "exampleTranslation" (traducción al español).',
+    '',
+    'PARTE 3 — RECOMENDACIÓN DE INMERSIÓN ("mediaRecommendations") PARA ESTA LECCIÓN:',
+    '- "song": recomienda 1 canción REAL y conocida en inglés adecuada para nivel ' + level + ' (ritmo claro, buena pronunciación): incluye "title", "artist", "reasonEs" (por qué ayuda hoy), "keyLyricEn" (1 frase famosa de la letra en inglés) y "keyLyricEs" (traducción al español).',
+    '- "watchOrListen": recomienda 1 podcast, canal/video de YouTube o serie de TV REAL adecuada para nivel ' + level + ': incluye "title", "format" ("Serie de TV" | "Podcast" | "Video de YouTube"), "platform" (ej. "YouTube", "Netflix", "Spotify"), "reasonEs" (por qué conviene para su nivel/intereses) y "studyTipEs" (consejo práctico de cómo verlo/escucharlo).',
     '',
     'REGLA OBLIGATORIA DE PRONUNCIACIÓN ("phonetic") — SOLO ALFABETO ESPAÑOL (COMO SE LEE EN ESPAÑOL):',
     '- PROHIBIDO usar símbolos fonéticos IPA o barras diagonales (NUNCA uses /, ə, ʌ, θ, ʃ, ŋ, ɪ, ɛ, ʊ, ʒ, æ).',
@@ -236,8 +243,36 @@ function handleGenerateVocabulary(apiKey, model, payload) {
           required: ['english', 'spanish', 'phonetic', 'situation', 'exampleContext', 'exampleTranslation'],
         },
       },
+      mediaRecommendations: {
+        type: 'OBJECT',
+        properties: {
+          song: {
+            type: 'OBJECT',
+            properties: {
+              title: { type: 'STRING' },
+              artist: { type: 'STRING' },
+              reasonEs: { type: 'STRING' },
+              keyLyricEn: { type: 'STRING' },
+              keyLyricEs: { type: 'STRING' },
+            },
+            required: ['title', 'artist', 'reasonEs', 'keyLyricEn', 'keyLyricEs'],
+          },
+          watchOrListen: {
+            type: 'OBJECT',
+            properties: {
+              title: { type: 'STRING' },
+              format: { type: 'STRING' },
+              platform: { type: 'STRING' },
+              reasonEs: { type: 'STRING' },
+              studyTipEs: { type: 'STRING' },
+            },
+            required: ['title', 'format', 'platform', 'reasonEs', 'studyTipEs'],
+          },
+        },
+        required: ['song', 'watchOrListen'],
+      },
     },
-    required: ['lessonTitle', 'words', 'sentences'],
+    required: ['lessonTitle', 'words', 'sentences', 'mediaRecommendations'],
   };
 
   var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.7);
@@ -261,6 +296,7 @@ function handleGenerateVocabulary(apiKey, model, payload) {
     lessonTitle: String(parsed.lessonTitle || 'Lección diaria personalizada').trim(),
     words: filteredWords,
     sentences: filteredSentences,
+    mediaRecommendations: parsed.mediaRecommendations || null,
   });
 }
 
@@ -452,6 +488,66 @@ function handleHowToSay(apiKey, model, payload) {
   });
 }
 
+/**
+ * 5. Recomienda una canción en inglés + un podcast, video o serie de TV según el nivel e intereses.
+ */
+function handleRecommendMedia(apiKey, model, payload) {
+  var profile = payload.profile || {};
+  var level = String(profile.englishLevel || 'A1').trim();
+  var professions =
+    Array.isArray(profile.professions) && profile.professions.length > 0
+      ? profile.professions.join(', ')
+      : 'Intereses generales';
+  var lessonWords = Array.isArray(payload.lessonWords) ? payload.lessonWords.slice(0, 10) : [];
+  var excludeTitles = Array.isArray(payload.excludeTitles) ? payload.excludeTitles.slice(0, 20) : [];
+
+  var prompt = [
+    'Eres un tutor de inglés experto en aprendizaje por inmersión para hispanohablantes (nivel ' + level + ').',
+    'Intereses/profesiones del estudiante: ' + professions,
+    'Vocabulario reciente: ' + (lessonWords.join(', ') || 'inglés cotidiano'),
+    excludeTitles.length > 0 ? 'NO repitas estos títulos ya recomendados: ' + excludeTitles.join(', ') : '',
+    '',
+    'Recomienda:',
+    '1. "song": 1 canción REAL y conocida en inglés con pronunciación clara para nivel ' + level + ' ("title", "artist", "reasonEs", "keyLyricEn", "keyLyricEs").',
+    '2. "watchOrListen": 1 podcast, canal/video de YouTube o serie de TV REAL ideal para nivel ' + level + ' ("title", "format", "platform", "reasonEs", "studyTipEs").',
+  ].join('\n');
+
+  var schema = {
+    type: 'OBJECT',
+    properties: {
+      song: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING' },
+          artist: { type: 'STRING' },
+          reasonEs: { type: 'STRING' },
+          keyLyricEn: { type: 'STRING' },
+          keyLyricEs: { type: 'STRING' },
+        },
+        required: ['title', 'artist', 'reasonEs', 'keyLyricEn', 'keyLyricEs'],
+      },
+      watchOrListen: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING' },
+          format: { type: 'STRING' },
+          platform: { type: 'STRING' },
+          reasonEs: { type: 'STRING' },
+          studyTipEs: { type: 'STRING' },
+        },
+        required: ['title', 'format', 'platform', 'reasonEs', 'studyTipEs'],
+      },
+    },
+    required: ['song', 'watchOrListen'],
+  };
+
+  var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.85);
+  return buildJsonResponse({
+    ok: true,
+    mediaRecommendations: parsed,
+  });
+}
+
 function callGeminiJson(apiKey, model, promptText, responseSchema, temperature) {
   var url =
     'https://generativelanguage.googleapis.com/v1beta/models/' +
@@ -468,17 +564,41 @@ function callGeminiJson(apiKey, model, promptText, responseSchema, temperature) 
     },
   };
 
-  var response = UrlFetchApp.fetch(url, {
-    method: 'post',
-    contentType: 'application/json',
-    payload: JSON.stringify(requestBody),
-    muteHttpExceptions: true,
-  });
+  var maxAttempts = 3;
+  var statusCode = 0;
+  var responseText = '';
 
-  var statusCode = response.getResponseCode();
-  var responseText = response.getContentText();
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    var response = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(requestBody),
+      muteHttpExceptions: true,
+    });
 
-  if (statusCode < 200 || statusCode >= 300) {
+    statusCode = response.getResponseCode();
+    responseText = response.getContentText();
+
+    if (statusCode >= 200 && statusCode < 300) {
+      break;
+    }
+
+    // Reintento automático ante picos temporales de demanda (503/500)
+    if ((statusCode === 503 || statusCode === 500) && attempt < maxAttempts) {
+      Utilities.sleep(attempt * 1500);
+      continue;
+    }
+
+    if (statusCode === 503) {
+      throw new Error(
+        'Google Gemini tiene un pico temporal de demanda (503). No es falta de cuota; espera 10 segundos y vuelve a intentar.'
+      );
+    }
+    if (statusCode === 429) {
+      throw new Error(
+        'Límite temporal de peticiones por minuto alcanzado (429). Espera 1 minuto y vuelve a intentar.'
+      );
+    }
     throw new Error('Gemini API error HTTP ' + statusCode + ': ' + responseText.slice(0, 300));
   }
 

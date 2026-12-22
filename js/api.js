@@ -59,6 +59,7 @@ export async function requestDailyVocabulary({
     lessonTitle: data.lessonTitle || 'Lección diaria personalizada',
     words: Array.isArray(data.words) ? data.words : [],
     sentences: Array.isArray(data.sentences) ? data.sentences : [],
+    mediaRecommendations: data.mediaRecommendations || null,
   };
 }
 
@@ -110,4 +111,24 @@ export async function requestHowToSay({ userEmail, profile, queryEs }) {
   });
 
   return data.answer;
+}
+
+/**
+ * 5. Solicita una nueva recomendación de canción + podcast/video/serie de TV.
+ */
+export async function requestMediaRecommendations({
+  userEmail,
+  profile,
+  lessonWords = [],
+  excludeTitles = [],
+}) {
+  const data = await postToProxy({
+    action: 'recommend_media',
+    userEmail,
+    profile,
+    lessonWords,
+    excludeTitles,
+  });
+
+  return data.mediaRecommendations;
 }

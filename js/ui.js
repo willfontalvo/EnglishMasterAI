@@ -24,6 +24,7 @@ import {
   requestDailyVocabulary,
   requestHowToSay,
   requestLessonExam,
+  requestMediaRecommendations,
   requestRoleplayTurn,
 } from './api.js';
 import { calculateSm2, getLocalDateString, previewSm2Intervals } from './sm2.js';
@@ -97,6 +98,10 @@ const state = {
   },
   // ¿Cómo se dice? history
   howToSayHistory: [],
+  // Música y TV (Inmersión)
+  mediaRecommendations: null,
+  seenMediaTitles: [],
+  isLoadingMedia: false,
 };
 
 const el = {
@@ -136,6 +141,7 @@ const el = {
     roleplay: document.getElementById('tab-roleplay'),
     exams: document.getElementById('tab-exams'),
     howtosay: document.getElementById('tab-howtosay'),
+    media: document.getElementById('tab-media'),
     progress: document.getElementById('tab-progress'),
     profile: document.getElementById('tab-profile'),
     settings: document.getElementById('tab-settings'),
@@ -178,6 +184,10 @@ const el = {
   howToSayInput: document.getElementById('howtosay-input'),
   howToSaySubmitBtn: document.getElementById('howtosay-submit-btn'),
   howToSayResults: document.getElementById('howtosay-results'),
+
+  // Música y TV
+  refreshMediaBtn: document.getElementById('refresh-media-btn'),
+  mediaContainer: document.getElementById('media-container'),
 
   // Progress (Review + Library)
   subtabReviewBtn: document.getElementById('subtab-review-btn'),
@@ -324,6 +334,9 @@ function bindEvents() {
   // ¿Cómo se dice?
   el.howToSayForm.addEventListener('submit', handleHowToSaySubmit);
 
+  // Música y TV
+  el.refreshMediaBtn?.addEventListener('click', handleRefreshMedia);
+
   // Progreso subtabs
   el.subtabReviewBtn.addEventListener('click', () => switchProgressSubtab('review'));
   el.subtabLibraryBtn.addEventListener('click', () => switchProgressSubtab('library'));
@@ -430,13 +443,15 @@ async function loadUserData() {
     state.reviewIndex = 0;
     state.reviewRevealed = false;
 
-    // Reconstruir automáticamente la lección generada HOY desde Firestore + restaurar progreso Anki
+    // Reconstruir automáticamente la lección generada HOY desde Firestore + restaurar progreso Anki y Música/TV
     restoreTodayLessonFromAllWords();
+    restoreTodayMedia();
 
     renderHeader();
     renderStats();
     populateProfileForm();
     renderLessonsSection();
+    renderMediaSection();
     renderReviewSection();
     renderLibrary();
 
@@ -768,8 +783,8 @@ async function handleGenerateLesson() {
     el.generateStatus.textContent = '1/3 Revisando tu historial para evitar repeticiones...';
     const excludeWords = await getExcludeWords(state.user.uid);
 
-    el.generateStatus.textContent = '2/3 Creando vocabulario (en 3 tiempos) y 5 oraciones cotidianas...';
-    const { lessonTitle, words, sentences } = await requestDailyVocabulary({
+    el.generateStatus.textContent = '2/3 Creando vocabulario (en 3 tiempos), 5 oraciones y recomendaciones...';
+    const { lessonTitle, words, sentences, mediaRecommendations } = await requestDailyVocabulary({
       userEmail: state.user.email,
       profile: {
         name: state.profile.name,
@@ -781,6 +796,12 @@ async function handleGenerateLesson() {
       excludeWords,
       sentenceCount: 5,
     });
+
+    if (mediaRecommendations) {
+      state.mediaRecommendations = mediaRecommendations;
+      saveTodayMedia(mediaRecommendations);
+      renderMediaSection();
+    }
 
     el.generateStatus.textContent = '3/3 Guardando tarjetas en Firestore...';
     const [wordResult, sentenceResult] = await Promise.all([
@@ -1381,6 +1402,149 @@ function renderHowToSay() {
       }
     });
   });
+}
+
+// --- MÚSICA, PODCAST Y SERIE DE TV (INMERSIÓN) ---
+function getTodayMediaStorageKey() {
+  if (!state.user) return '';
+  return `vocab_media_${state.user.uid}_${getLocalDateString()}`;
+}
+
+function saveTodayMedia(mediaObj) {
+  const key = getTodayMediaStorageKey();
+  if (!key || !mediaObj) return;
+  localStorage.setItem(key, JSON.stringify(mediaObj));
+  if (mediaObj.song?.title) state.seenMediaTitles.push(mediaObj.song.title);
+  if (mediaObj.watchOrListen?.title) state.seenMediaTitles.push(mediaObj.watchOrListen.title);
+}
+
+function restoreTodayMedia() {
+  const key = getTodayMediaStorageKey();
+  if (!key) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (saved) state.mediaRecommendations = saved;
+  } catch {
+    state.mediaRecommendations = null;
+  }
+}
+
+async function handleRefreshMedia() {
+  if (state.isLoadingMedia) return;
+  state.isLoadingMedia = true;
+  setButtonLoading(el.refreshMediaBtn, true, 'Buscando...');
+  el.mediaContainer.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-indigo-600 animate-pulse">Buscando una canción y una serie/podcast ideales para tu nivel...</div>`;
+
+  try {
+    const lessonWords = getCurrentLessonContextItems().map((it) => it.word);
+    const media = await requestMediaRecommendations({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonWords,
+      excludeTitles: state.seenMediaTitles,
+    });
+    state.mediaRecommendations = media;
+    saveTodayMedia(media);
+    renderMediaSection();
+  } catch (error) {
+    showToast(error.message, 'error');
+    renderMediaSection();
+  } finally {
+    state.isLoadingMedia = false;
+    setButtonLoading(el.refreshMediaBtn, false, 'Recomendar otros');
+  }
+}
+
+function renderMediaSection() {
+  if (!el.mediaContainer) return;
+  const media = state.mediaRecommendations;
+
+  if (!media || (!media.song && !media.watchOrListen)) {
+    el.mediaContainer.innerHTML = `
+      <div class="vocab-card rounded-2xl p-8 text-center space-y-3">
+        <p class="text-sm text-slate-600">
+          Cada vez que generas tu <strong>Lección de Hoy</strong>, recibirás automáticamente una
+          <strong class="text-indigo-600">canción en inglés</strong> y un
+          <strong class="text-pink-600">podcast, video o serie de TV</strong> para tu nivel.
+        </p>
+        <p class="text-xs text-slate-400">También puedes pulsar <strong>Recomendar otros</strong> arriba ahora mismo.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const song = media.song;
+  const watch = media.watchOrListen;
+  const songYtUrl = song
+    ? `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.title} ${song.artist} lyrics`)}`
+    : '#';
+  const watchYtUrl = watch
+    ? `https://www.youtube.com/results?search_query=${encodeURIComponent(`${watch.title} ${watch.format} english`)}`
+    : '#';
+
+  el.mediaContainer.innerHTML = `
+    ${
+      song
+        ? `
+          <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-3.5">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-pink-50 text-pink-700 border border-pink-200">
+                  🎵 Canción recomendada
+                </span>
+                <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(song.title)}</h3>
+                <p class="text-sm font-semibold text-indigo-600">${escapeHtml(song.artist)}</p>
+              </div>
+              <a href="${songYtUrl}" target="_blank" rel="noopener noreferrer"
+                class="shrink-0 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">
+                ▶ Buscar en YouTube
+              </a>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(song.reasonEs)}</p>
+
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+              <span class="block text-[11px] font-bold uppercase text-indigo-600 mb-1">Frase clave de la canción</span>
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-sm font-semibold text-slate-900">"${escapeHtml(song.keyLyricEn)}"</p>
+                <button type="button" data-speak="${escapeAttr(song.keyLyricEn)}" class="shrink-0 w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center">
+                  ${speakerIconSvg('w-4 h-4')}
+                </button>
+              </div>
+              <p class="mt-1 text-xs text-slate-500">${escapeHtml(song.keyLyricEs)}</p>
+            </div>
+          </article>
+        `
+        : ''
+    }
+
+    ${
+      watch
+        ? `
+          <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-3.5">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  🎬 ${escapeHtml(watch.format || 'Serie / Podcast')} · ${escapeHtml(watch.platform || 'YouTube')}
+                </span>
+                <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(watch.title)}</h3>
+              </div>
+              <a href="${watchYtUrl}" target="_blank" rel="noopener noreferrer"
+                class="shrink-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                ▶ Buscar en YouTube
+              </a>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(watch.reasonEs)}</p>
+
+            <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-900">
+              💡 <strong>Cómo aprovecharlo:</strong> ${escapeHtml(watch.studyTipEs)}
+            </div>
+          </article>
+        `
+        : ''
+    }
+  `;
 }
 
 // --- REPASO SM-2 (con soporte interactivo de 3 tiempos!) ---
