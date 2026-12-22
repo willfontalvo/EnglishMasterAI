@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#5b4df5" />
-  <title>English Master AI — Vocabulario Diario con SM-2</title>
+  <title>English Master AI — Vocabulario, Roleplay y Exámenes</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/styles.css?v=3" />
 </head>
 <body class="antialiased selection:bg-indigo-100 selection:text-indigo-900">
 
-  <!-- Banner de aviso si faltan placeholders en firebase-config.js -->
+  <!-- Banner de aviso si faltan placeholders -->
   <div id="config-warning" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-xs sm:text-sm px-4 py-2.5 text-center"></div>
 
   <!-- VISTA DE AUTENTICACIÓN (LOGIN / REGISTRO) -->
@@ -30,69 +30,44 @@
           English Master <span class="text-indigo-600">AI</span>
         </h1>
         <p id="auth-subtitle" class="mt-1.5 text-sm text-slate-500">
-          Accede a tu vocabulario diario personalizado.
+          Accede a tus lecciones diarias personalizadas.
         </p>
       </div>
 
       <h2 id="auth-title" class="text-lg font-bold text-slate-900 mb-4">Iniciar sesión</h2>
-
       <div id="auth-error" class="hidden mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700"></div>
 
       <form id="auth-form" class="space-y-4">
         <div>
           <label for="auth-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Correo electrónico</label>
-          <input
-            id="auth-email"
-            type="email"
-            required
-            autocomplete="email"
-            placeholder="tu-correo@gmail.com"
-            class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-          />
+          <input id="auth-email" type="email" required autocomplete="email" placeholder="tu-correo@gmail.com"
+            class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
         </div>
-
         <div>
           <label for="auth-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Contraseña</label>
-          <input
-            id="auth-password"
-            type="password"
-            required
-            minlength="6"
-            autocomplete="current-password"
-            placeholder="Mínimo 6 caracteres"
-            class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-          />
+          <input id="auth-password" type="password" required minlength="6" autocomplete="current-password" placeholder="Mínimo 6 caracteres"
+            class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
         </div>
-
-        <button
-          id="auth-submit-btn"
-          type="submit"
-          class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm"
-        >
+        <button id="auth-submit-btn" type="submit" class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm">
           Iniciar sesión
         </button>
       </form>
 
       <div class="mt-5 text-center">
-        <button
-          id="auth-toggle-btn"
-          type="button"
-          class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold transition"
-        >
+        <button id="auth-toggle-btn" type="button" class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold transition">
           ¿Primera vez? Crear cuenta
         </button>
       </div>
     </div>
   </main>
 
-  <!-- APLICACIÓN PRINCIPAL (AUTENTICADA) -->
+  <!-- APLICACIÓN PRINCIPAL -->
   <div id="app-shell" class="hidden min-h-dvh flex flex-col lg:flex-row">
 
-    <!-- SIDEBAR DESKTOP (Izquierda — Opción 1 Oscuro / Opción 2 Claro) -->
+    <!-- SIDEBAR DESKTOP (Exactamente como la imagen English Master AI) -->
     <aside class="app-sidebar hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 z-30 p-5 justify-between">
       <div>
-        <!-- Logo -->
-        <div class="flex items-center gap-3 px-2 mb-8">
+        <div class="flex items-center gap-3 px-2 mb-7">
           <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex flex-col items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0">
             <svg class="w-4 h-4 -mb-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M12 3L1 9l11 6 9-4.91V17h2V9L12 3z" />
@@ -107,60 +82,65 @@
           </div>
         </div>
 
-        <!-- Menú lateral -->
-        <nav class="space-y-1.5" aria-label="Menú lateral">
-          <button type="button" data-tab-target="today" class="sidebar-nav-btn nav-btn active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+        <nav class="space-y-1" aria-label="Menú principal">
+          <button type="button" data-tab-target="dashboard" class="sidebar-nav-btn nav-btn active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
             <span>Inicio</span>
           </button>
 
-          <button type="button" data-tab-target="review" class="sidebar-nav-btn nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium">
+          <button type="button" data-tab-target="lessons" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>Lecciones</span>
+          </button>
+
+          <button type="button" data-tab-target="roleplay" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Roleplay</span>
+          </button>
+
+          <button type="button" data-tab-target="exams" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>Exámenes</span>
+          </button>
+
+          <button type="button" data-tab-target="howtosay" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>¿Cómo se dice?</span>
+          </button>
+
+          <button type="button" data-tab-target="progress" class="sidebar-nav-btn nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium">
             <span class="flex items-center gap-3">
-              <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-              <span>Repaso SM-2</span>
+              <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span>Progreso</span>
             </span>
             <span data-due-badge class="hidden px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white">0</span>
           </button>
 
-          <button type="button" data-tab-target="library" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
-            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-            <span>Biblioteca</span>
-          </button>
-
           <button type="button" data-tab-target="profile" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span>Perfil y Voz</span>
+            <span>Perfil</span>
+          </button>
+
+          <button type="button" data-tab-target="settings" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Configuración</span>
           </button>
         </nav>
       </div>
 
-      <!-- Footer del sidebar: Tema + Usuario + Salir -->
-      <div class="space-y-3 pt-4 border-t border-white/10">
-        <button
-          id="theme-toggle-btn"
-          type="button"
-          class="sidebar-nav-btn w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium"
-        >
-          <span id="theme-toggle-label">Menú claro</span>
-          <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
-        </button>
-
-        <div class="flex items-center justify-between gap-2 px-2 py-1.5">
+      <!-- Footer usuario -->
+      <div class="pt-4 border-t border-white/10">
+        <div class="flex items-center justify-between gap-2 px-1 py-1">
           <button type="button" data-tab-target="profile" class="flex items-center gap-2.5 min-w-0 text-left">
             <div id="sidebar-avatar" class="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-bold text-sm flex items-center justify-center shrink-0">
               U
             </div>
             <div class="min-w-0">
               <p id="header-user-name" class="sidebar-brand-text text-sm font-semibold truncate">Usuario</p>
-              <span id="header-user-level" class="block text-[11px] opacity-75">Nivel A1</span>
+              <span id="header-user-level" class="block text-[11px] opacity-75">Ver perfil</span>
             </div>
           </button>
-          <button
-            id="logout-btn"
-            type="button"
-            title="Cerrar sesión"
-            class="p-2 rounded-lg hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition shrink-0"
-          >
+          <button id="logout-btn" type="button" title="Cerrar sesión" class="p-2 rounded-lg hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition shrink-0">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         </div>
@@ -168,7 +148,7 @@
     </aside>
 
     <!-- HEADER MÓVIL -->
-    <header class="lg:hidden sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+    <header class="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
       <div class="px-4 h-14 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center font-extrabold text-xs shrink-0">
@@ -179,13 +159,12 @@
           </span>
         </div>
 
-        <button
-          id="mobile-logout-btn"
-          type="button"
-          class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition"
-        >
-          Salir
-        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" data-tab-target="settings" class="p-2 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">⚙️</button>
+          <button id="mobile-logout-btn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition">
+            Salir
+          </button>
+        </div>
       </div>
     </header>
 
@@ -193,16 +172,15 @@
     <main class="flex-1 lg:pl-64">
       <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-12">
 
-        <!-- PESTAÑA 1: INICIO / HOY -->
-        <section id="tab-today" class="view-panel space-y-6">
-          <!-- Saludo estilo English Master AI -->
+        <!-- 1. INICIO (DASHBOARD) -->
+        <section id="tab-dashboard" class="view-panel space-y-6">
           <div class="flex items-start justify-between gap-4">
             <div>
               <h1 id="greeting-title" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
                 ¡Hola! 👋
               </h1>
               <p class="text-sm text-slate-500 mt-1">
-                Continúa aprendiendo y alcanza tus metas diarias.
+                Continúa aprendiendo y alcanza tus metas.
               </p>
             </div>
             <span id="greeting-level-pill" class="shrink-0 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
@@ -210,78 +188,51 @@
             </span>
           </div>
 
-          <!-- Aviso si falta completar perfil -->
           <div id="profile-incomplete-banner" class="hidden rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center justify-between gap-3">
             <p class="text-xs sm:text-sm text-amber-900">
-              Completa tu perfil y rutina diaria para que la IA genere vocabulario y oraciones adaptadas a ti.
+              Completa tu perfil y rutina diaria para generar lecciones personalizadas.
             </p>
-            <button
-              id="go-profile-from-banner"
-              type="button"
-              class="shrink-0 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs transition"
-            >
+            <button id="go-profile-from-banner" type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs transition">
               Configurar
             </button>
           </div>
 
-          <!-- Grid de Progreso Circular + Estadísticas (igual al diseño de referencia) -->
+          <!-- Grid: Tu progreso + Estadísticas -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <!-- Tu progreso -->
             <div class="vocab-card rounded-2xl p-5 flex flex-col items-center justify-center text-center">
               <h2 class="w-full text-left text-sm font-bold text-slate-800 mb-3">Tu progreso</h2>
               <div class="relative w-28 h-28 flex items-center justify-center">
                 <svg class="w-28 h-28" viewBox="0 0 100 100" aria-hidden="true">
                   <circle cx="50" cy="50" r="40" fill="none" stroke="#eef0f6" stroke-width="9"></circle>
-                  <circle
-                    id="progress-ring-arc"
-                    class="progress-ring-circle"
-                    cx="50"
-                    cy="50"
-                    r="40"
-                    fill="none"
-                    stroke="#5b4df5"
-                    stroke-width="9"
-                    stroke-linecap="round"
-                    stroke-dasharray="251.2"
-                    stroke-dashoffset="251.2"
-                  ></circle>
+                  <circle id="progress-ring-arc" class="progress-ring-circle" cx="50" cy="50" r="40" fill="none" stroke="#5b4df5" stroke-width="9" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="251.2"></circle>
                 </svg>
                 <span id="progress-ring-pct" class="absolute text-2xl font-extrabold text-slate-900">0%</span>
               </div>
               <p id="progress-ring-caption" class="mt-3 text-xs font-medium text-slate-500">
-                Nivel actual: A1 · Al día con tu repaso
+                Nivel actual: A1
               </p>
             </div>
 
-            <!-- Estadísticas -->
             <div class="vocab-card rounded-2xl p-5 flex flex-col justify-between">
               <h2 class="text-sm font-bold text-slate-800 mb-3">Estadísticas</h2>
               <div class="space-y-3.5">
                 <div class="flex items-center justify-between">
                   <span class="flex items-center gap-2.5 text-sm text-slate-600">
-                    <span class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                    </span>
-                    Palabras y frases
+                    <span class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">📚</span>
+                    Palabras y oraciones
                   </span>
                   <span id="stat-total" class="text-base font-extrabold text-slate-900">0</span>
                 </div>
-
                 <div class="flex items-center justify-between">
                   <span class="flex items-center gap-2.5 text-sm text-slate-600">
-                    <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    </span>
-                    Pendientes hoy
+                    <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">⏱️</span>
+                    Repasos pendientes hoy
                   </span>
                   <span id="stat-due" class="text-base font-extrabold text-amber-600">0</span>
                 </div>
-
                 <div class="flex items-center justify-between">
                   <span class="flex items-center gap-2.5 text-sm text-slate-600">
-                    <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                    </span>
+                    <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">🔥</span>
                     Dominadas (SM-2)
                   </span>
                   <span id="stat-mastered" class="text-base font-extrabold text-emerald-600">0</span>
@@ -290,174 +241,243 @@
             </div>
           </div>
 
-          <!-- Tarjeta de sesión guiada (Preguntas en español -> Oraciones + Vocabulario) -->
-          <div class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <!-- Lección recomendada -->
+          <div class="vocab-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center text-2xl shrink-0">
+                📘
+              </div>
               <div>
-                <h2 class="text-base font-bold text-slate-900">Sesión guiada de hoy</h2>
-                <p id="daily-goal-summary" class="text-xs text-slate-500 mt-0.5">
-                  2 irregulares · 1 regular · 2 sustantivos + 4 oraciones cotidianas
+                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Lección recomendada</span>
+                <h3 id="dashboard-lesson-title" class="text-base font-bold text-slate-900 mt-0.5">
+                  Lección diaria personalizada + 5 oraciones
+                </h3>
+                <p id="dashboard-lesson-sub" class="text-xs text-slate-500 mt-0.5">
+                  Vocabulario con tiempos verbales, Roleplay y Examen.
                 </p>
               </div>
             </div>
-
-            <div>
-              <label for="custom-topic-input" class="block text-xs font-semibold text-slate-700 mb-1.5">
-                ¿Qué quieres practicar hoy? <span class="font-normal text-slate-400">(opcional)</span>
-              </label>
-              <input
-                id="custom-topic-input"
-                type="text"
-                maxlength="160"
-                placeholder="Ej. Pedir el almuerzo, lavar los platos, cambiar de canal, pasar una ronda..."
-                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-              />
-            </div>
-
-            <div class="flex flex-col sm:flex-row gap-2.5">
-              <button
-                id="ask-questions-btn"
-                type="button"
-                class="btn-brand flex-1 px-4 py-3 rounded-xl font-semibold text-sm"
-              >
-                Hacerme preguntas de hoy
-              </button>
-              <button
-                id="generate-btn"
-                type="button"
-                class="sm:w-auto px-4 py-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/70 text-indigo-700 font-semibold text-sm transition"
-              >
-                Generar directo
-              </button>
-            </div>
-
-            <!-- Panel interactivo de preguntas en español -->
-            <div id="daily-qa-panel" class="hidden pt-4 border-t border-slate-100 space-y-4">
-              <div class="flex items-center justify-between gap-2">
-                <span id="daily-topic-badge" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
-                  Tema de hoy
-                </span>
-                <button
-                  id="refresh-questions-btn"
-                  type="button"
-                  class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold underline underline-offset-2"
-                >
-                  Otras preguntas
-                </button>
-              </div>
-
-              <p class="text-xs text-slate-500">
-                Responde en español con tus propias palabras (puedes responder una o todas). Con eso crearé tus oraciones y vocabulario en inglés:
-              </p>
-
-              <div id="daily-questions-list" class="space-y-3"></div>
-
-              <button
-                id="generate-from-qa-btn"
-                type="button"
-                class="btn-brand w-full py-3 rounded-xl font-semibold text-sm"
-              >
-                Generar mi vocabulario y oraciones de hoy
-              </button>
-            </div>
-
-            <p id="generate-status" class="hidden text-xs font-medium text-indigo-600 animate-pulse"></p>
+            <button type="button" data-tab-target="lessons" class="btn-brand px-5 py-2.5 rounded-xl text-sm font-semibold shrink-0">
+              Ir a lección
+            </button>
           </div>
 
-          <!-- Barra de modo de estudio (Anki 1 a 1 vs Lista completa) -->
+          <!-- Accesos rápidos del circuito diario -->
+          <div class="vocab-card rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-800">Tu rutina de hoy</h2>
+              <button type="button" data-tab-target="progress" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700">
+                Ver progreso
+              </button>
+            </div>
+
+            <div class="divide-y divide-slate-100">
+              <button type="button" data-tab-target="lessons" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-xl px-2 transition">
+                <span class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">1</span>
+                  <span>
+                    <span class="block text-sm font-semibold text-slate-900">Lección de vocabulario + 5 oraciones</span>
+                    <span class="block text-xs text-slate-500">Estudia tarjeta por tarjeta y escucha cada tiempo verbal</span>
+                  </span>
+                </span>
+                <span id="dash-status-lesson" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">Iniciar</span>
+              </button>
+
+              <button type="button" data-tab-target="roleplay" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-xl px-2 transition">
+                <span class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-full bg-violet-600 text-white flex items-center justify-center text-xs font-bold">2</span>
+                  <span>
+                    <span class="block text-sm font-semibold text-slate-900">Roleplay con IA (4 turnos)</span>
+                    <span class="block text-xs text-slate-500">Conversación práctica usando tu lección</span>
+                  </span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700">Practicar</span>
+              </button>
+
+              <button type="button" data-tab-target="exams" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-xl px-2 transition">
+                <span class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">3</span>
+                  <span>
+                    <span class="block text-sm font-semibold text-slate-900">Examen de la lección</span>
+                    <span class="block text-xs text-slate-500">5 preguntas rápidas para fijar lo aprendido</span>
+                  </span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">Evaluar</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. LECCIONES (Vocabulario con 3 tiempos + 5 Oraciones cotidianas + Modo Anki) -->
+        <section id="tab-lessons" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">Lección de Hoy</h2>
+              <p id="daily-goal-summary" class="text-xs text-slate-500 mt-1">
+                2 irregulares · 1 regular · 2 sustantivos + 5 oraciones cotidianas
+              </p>
+            </div>
+            <button id="generate-btn" type="button" class="btn-brand w-full sm:w-auto px-5 py-3 rounded-xl font-semibold text-sm">
+              Generar Lección de Hoy
+            </button>
+          </div>
+
+          <p id="generate-status" class="hidden text-xs font-semibold text-indigo-600 animate-pulse px-1"></p>
+
+          <!-- Barra modo Anki vs Lista -->
           <div id="today-study-bar" class="hidden flex items-center justify-between gap-2 px-1">
-            <span id="today-study-progress" class="text-xs font-semibold text-slate-600">Tarjeta 1 de 5</span>
-            <button
-              id="toggle-study-mode-btn"
-              type="button"
-              class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold underline underline-offset-2"
-            >
+            <span id="today-study-progress" class="text-xs font-semibold text-slate-600">Tarjeta 1 de 10</span>
+            <button id="toggle-study-mode-btn" type="button" class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold underline underline-offset-2">
               Ver todas en lista
             </button>
           </div>
 
-          <!-- Modo Anki (1 tarjeta a la vez hasta confirmar "Sí, la entendí") -->
+          <!-- Estudio 1 a 1 estilo Anki -->
           <div id="today-anki-container" class="space-y-3.5"></div>
 
-          <!-- Vista de lista completa (opcional) -->
+          <!-- Vista lista completa -->
           <div id="today-list-wrapper" class="hidden space-y-5">
             <div id="today-sentences-section" class="hidden space-y-3">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-600">
-                  Sesión de Oraciones Cotidianas
-                </h3>
-                <span class="text-[11px] text-slate-400">Pulsa el audio y repite en voz alta</span>
-              </div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-600">5 Oraciones Cotidianas de Hoy</h3>
               <div id="today-sentences-container" class="space-y-3"></div>
             </div>
-
             <div class="space-y-3">
-              <h3 id="today-words-heading" class="hidden text-xs font-bold uppercase tracking-wider text-slate-500">
-                Vocabulario Clave de Hoy
-              </h3>
+              <h3 id="today-words-heading" class="hidden text-xs font-bold uppercase tracking-wider text-slate-500">Vocabulario Clave de Hoy</h3>
               <div id="today-cards-container" class="space-y-3.5"></div>
             </div>
           </div>
         </section>
 
-        <!-- PESTAÑA 2: REPASO SM-2 -->
-        <section id="tab-review" class="view-panel hidden space-y-4">
-          <div>
-            <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">Repaso de Hoy (SM-2)</h2>
-            <p class="text-sm text-slate-500 mt-0.5">
-              Tarjetas programadas para hoy o atrasadas. Escucha, intenta recordar y califica.
+        <!-- 3. ROLEPLAY (4 participaciones IA + 4 usuario) -->
+        <section id="tab-roleplay" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">Roleplay con IA</h2>
+              <p id="roleplay-scenario-subtitle" class="text-xs text-slate-500 mt-1">
+                Conversación práctica de 4 turnos tuyos y 4 de la IA según tu lección.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="roleplay-turn-badge" class="hidden px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Turno 0 / 4
+              </span>
+              <button id="start-roleplay-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold">
+                Iniciar Roleplay
+              </button>
+            </div>
+          </div>
+
+          <div id="roleplay-chat-box" class="vocab-card rounded-2xl p-5 space-y-4 min-h-[260px]">
+            <p class="text-sm text-slate-500 text-center py-8">
+              Pulsa <strong class="text-indigo-600">Iniciar Roleplay</strong> para comenzar un juego de roles con el vocabulario de tu lección.
             </p>
           </div>
-          <div id="review-container"></div>
+
+          <form id="roleplay-form" class="hidden vocab-card rounded-2xl p-4 space-y-3">
+            <div id="roleplay-hint-box" class="hidden text-xs bg-indigo-50 border border-indigo-100 text-indigo-800 rounded-xl px-3 py-2"></div>
+            <div class="flex gap-2">
+              <input id="roleplay-input" type="text" maxlength="300" placeholder="Escribe tu respuesta en inglés..."
+                class="flex-1 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500" />
+              <button id="roleplay-send-btn" type="submit" class="btn-brand px-5 py-2.5 rounded-xl text-sm font-semibold shrink-0">
+                Enviar
+              </button>
+            </div>
+          </form>
         </section>
 
-        <!-- PESTAÑA 3: BIBLIOTECA -->
-        <section id="tab-library" class="view-panel hidden space-y-4">
-          <div>
-            <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">Mi Biblioteca</h2>
-            <p class="text-sm text-slate-500 mt-0.5">
-              Todas tus palabras y oraciones guardadas (nunca se repetirán).
-            </p>
+        <!-- 4. EXÁMENES (Examen por lección) -->
+        <section id="tab-exams" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">Examen de la Lección</h2>
+              <p class="text-xs text-slate-500 mt-1">
+                5 preguntas interactivas basadas en tu lección actual o vocabulario reciente.
+              </p>
+            </div>
+            <button id="start-exam-btn" type="button" class="btn-brand px-5 py-2.5 rounded-xl text-sm font-semibold">
+              Generar Examen
+            </button>
           </div>
 
-          <div class="flex flex-col sm:flex-row gap-2.5">
-            <input
-              id="library-search"
-              type="search"
-              placeholder="Buscar palabra, oración o traducción..."
-              class="flex-1 rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-            />
-            <select
-              id="library-filter"
-              class="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-indigo-500"
-            >
-              <option value="all">Todos los tipos</option>
-              <option value="expression">Oraciones / Expresiones</option>
-              <option value="irregular_verb">Verbos irregulares</option>
-              <option value="regular_verb">Verbos regulares</option>
-              <option value="noun">Sustantivos</option>
-            </select>
+          <div id="exam-container" class="space-y-4">
+            <div class="vocab-card rounded-2xl p-8 text-center text-sm text-slate-500">
+              Pulsa <strong class="text-indigo-600">Generar Examen</strong> para evaluar tu dominio de la lección.
+            </div>
           </div>
-
-          <div id="library-list" class="space-y-3"></div>
         </section>
 
-        <!-- PESTAÑA 4: PERFIL Y VOZ -->
+        <!-- 5. ¿CÓMO SE DICE? -->
+        <section id="tab-howtosay" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">¿Cómo se dice...?</h2>
+              <p class="text-xs text-slate-500 mt-1">
+                Pregunta cualquier frase o situación en español y te daré la forma más natural que usan los nativos en inglés.
+              </p>
+            </div>
+
+            <form id="howtosay-form" class="space-y-3">
+              <textarea id="howtosay-input" rows="2" maxlength="260" required
+                placeholder="Ej. Voy a lavar los platos / ¿Cómo pido un almuerzo sin cebolla? / Voy a pasar una ronda en el cuarto de máquinas..."
+                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 resize-y"></textarea>
+              <button id="howtosay-submit-btn" type="submit" class="btn-brand w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold">
+                Preguntar cómo se dice
+              </button>
+            </form>
+          </div>
+
+          <div id="howtosay-results" class="space-y-4"></div>
+        </section>
+
+        <!-- 6. PROGRESO (Repaso SM-2 + Biblioteca) -->
+        <section id="tab-progress" class="view-panel hidden space-y-6">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">Progreso y Repaso SM-2</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Repasa tus tarjetas programadas y consulta tu biblioteca completa.</p>
+            </div>
+            <div class="flex gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
+              <button id="subtab-review-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">
+                Repaso hoy
+              </button>
+              <button id="subtab-library-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+                Mi Biblioteca
+              </button>
+            </div>
+          </div>
+
+          <!-- Sub-vista Repaso SM-2 -->
+          <div id="progress-review-panel">
+            <div id="review-container"></div>
+          </div>
+
+          <!-- Sub-vista Biblioteca -->
+          <div id="progress-library-panel" class="hidden space-y-4">
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <input id="library-search" type="search" placeholder="Buscar palabra, oración o traducción..."
+                class="flex-1 rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-500" />
+              <select id="library-filter" class="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-indigo-500">
+                <option value="all">Todos los tipos</option>
+                <option value="expression">Oraciones / Expresiones</option>
+                <option value="irregular_verb">Verbos irregulares</option>
+                <option value="regular_verb">Verbos regulares</option>
+                <option value="noun">Sustantivos</option>
+              </select>
+            </div>
+            <div id="library-list" class="space-y-3"></div>
+          </div>
+        </section>
+
+        <!-- 7. PERFIL -->
         <section id="tab-profile" class="view-panel hidden space-y-5">
           <div>
-            <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">Tu Perfil de Aprendizaje</h2>
-            <p class="text-sm text-slate-500 mt-0.5">
-              Gemini usa esta información para adaptar cada palabra y oración a tu vida real.
-            </p>
+            <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">Tu Perfil</h2>
+            <p class="text-sm text-slate-500 mt-0.5">Personaliza tu nivel, profesiones, rutina y meta diaria.</p>
           </div>
 
           <form id="profile-form" class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex justify-end">
-              <button
-                id="load-preset-btn"
-                type="button"
-                class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold underline underline-offset-2"
-              >
+              <button id="load-preset-btn" type="button" class="text-xs text-indigo-600 hover:text-indigo-700 font-semibold underline underline-offset-2">
                 Cargar ejemplo: Maquinista + Dev (A1)
               </button>
             </div>
@@ -465,22 +485,12 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label for="profile-name" class="block text-xs font-semibold text-slate-700 mb-1.5">Nombre</label>
-                <input
-                  id="profile-name"
-                  type="text"
-                  required
-                  maxlength="100"
-                  placeholder="Ej. Wilberto o Natalia"
-                  class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500"
-                />
+                <input id="profile-name" type="text" required maxlength="100" placeholder="Ej. Wilberto o Natalia"
+                  class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500" />
               </div>
-
               <div>
                 <label for="profile-level" class="block text-xs font-semibold text-slate-700 mb-1.5">Nivel de inglés</label>
-                <select
-                  id="profile-level"
-                  class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500"
-                >
+                <select id="profile-level" class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500">
                   <option value="A1">A1 — Principiante</option>
                   <option value="A2">A2 — Básico</option>
                   <option value="B1">B1 — Intermedio</option>
@@ -489,105 +499,68 @@
             </div>
 
             <div>
-              <label for="profile-professions" class="block text-xs font-semibold text-slate-700 mb-1.5">
-                Profesiones / Intereses <span class="font-normal text-slate-400">(separados por coma)</span>
-              </label>
-              <input
-                id="profile-professions"
-                type="text"
-                required
-                placeholder="Ej. Maquinista fluvial, Ingeniero de software (Node.js, Java, MySQL)"
-                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500"
-              />
+              <label for="profile-professions" class="block text-xs font-semibold text-slate-700 mb-1.5">Profesiones / Intereses (separados por coma)</label>
+              <input id="profile-professions" type="text" required placeholder="Ej. Maquinista fluvial, Ingeniero de software (Node.js, Java, MySQL)"
+                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500" />
             </div>
 
             <div>
-              <label for="profile-routine" class="block text-xs font-semibold text-slate-700 mb-1.5">
-                Rutina diaria real
-              </label>
-              <textarea
-                id="profile-routine"
-                rows="4"
-                maxlength="1000"
-                placeholder="Describe tus actividades diarias, herramientas que usas, temas que te gustaría practicar en inglés..."
-                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500 resize-y"
-              ></textarea>
+              <label for="profile-routine" class="block text-xs font-semibold text-slate-700 mb-1.5">Rutina diaria real</label>
+              <textarea id="profile-routine" rows="4" maxlength="1000" placeholder="Describe tus actividades diarias..."
+                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500 resize-y"></textarea>
             </div>
 
             <div>
-              <p class="text-xs font-semibold text-slate-700 mb-2">Meta diaria de palabras nuevas</p>
+              <p class="text-xs font-semibold text-slate-700 mb-2">Meta diaria (+ 5 oraciones cotidianas)</p>
               <div class="grid grid-cols-3 gap-3">
                 <div>
                   <label for="goal-irregular" class="block text-[11px] text-slate-500 mb-1">V. Irregulares</label>
-                  <input
-                    id="goal-irregular"
-                    type="number"
-                    min="0"
-                    max="10"
-                    value="2"
-                    class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 text-center focus:outline-none focus:bg-white focus:border-indigo-500"
-                  />
+                  <input id="goal-irregular" type="number" min="0" max="10" value="2"
+                    class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 text-center focus:outline-none focus:bg-white focus:border-indigo-500" />
                 </div>
                 <div>
                   <label for="goal-regular" class="block text-[11px] text-slate-500 mb-1">V. Regulares</label>
-                  <input
-                    id="goal-regular"
-                    type="number"
-                    min="0"
-                    max="10"
-                    value="1"
-                    class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 text-center focus:outline-none focus:bg-white focus:border-indigo-500"
-                  />
+                  <input id="goal-regular" type="number" min="0" max="10" value="1"
+                    class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 text-center focus:outline-none focus:bg-white focus:border-indigo-500" />
                 </div>
                 <div>
                   <label for="goal-nouns" class="block text-[11px] text-slate-500 mb-1">Sustantivos</label>
-                  <input
-                    id="goal-nouns"
-                    type="number"
-                    min="0"
-                    max="10"
-                    value="2"
-                    class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 text-center focus:outline-none focus:bg-white focus:border-indigo-500"
-                  />
+                  <input id="goal-nouns" type="number" min="0" max="10" value="2"
+                    class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 text-center focus:outline-none focus:bg-white focus:border-indigo-500" />
                 </div>
               </div>
             </div>
 
-            <button
-              id="save-profile-btn"
-              type="submit"
-              class="btn-brand w-full py-3 rounded-xl font-semibold text-sm"
-            >
+            <button id="save-profile-btn" type="submit" class="btn-brand w-full py-3 rounded-xl font-semibold text-sm">
               Guardar perfil
             </button>
           </form>
+        </section>
 
-          <!-- Preferencias de Voz y Velocidad -->
+        <!-- 8. CONFIGURACIÓN (Voz + Tema del menú) -->
+        <section id="tab-settings" class="view-panel hidden space-y-5">
+          <div>
+            <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">Configuración</h2>
+            <p class="text-sm text-slate-500 mt-0.5">Ajusta la voz de pronunciación y el estilo visual de tu menú.</p>
+          </div>
+
           <div class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div>
               <h3 class="text-base font-bold text-slate-900">Voz y Velocidad de Pronunciación</h3>
               <p class="text-xs text-slate-500 mt-0.5">
-                Elige la voz en inglés más natural disponible en tu navegador (en Microsoft Edge y Android aparecen voces "Natural / Online" muy realistas).
+                Elige la voz en inglés más natural disponible en tu navegador (en Microsoft Edge y Android aparecen voces "Natural / Online").
               </p>
             </div>
-
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label for="voice-select" class="block text-xs font-semibold text-slate-700 mb-1.5">Voz en inglés</label>
-                <select
-                  id="voice-select"
-                  class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500"
-                >
+                <select id="voice-select" class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500">
                   <option value="">Automática (más natural)</option>
                 </select>
               </div>
-
               <div>
                 <label for="voice-rate" class="block text-xs font-semibold text-slate-700 mb-1.5">Velocidad</label>
-                <select
-                  id="voice-rate"
-                  class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500"
-                >
+                <select id="voice-rate" class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500">
                   <option value="0.72">0.72x — Muy pausada</option>
                   <option value="0.82" selected>0.82x — Pausada (Recomendada)</option>
                   <option value="0.92">0.92x — Natural</option>
@@ -595,13 +568,18 @@
                 </select>
               </div>
             </div>
-
-            <button
-              id="test-voice-btn"
-              type="button"
-              class="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 text-xs font-semibold text-indigo-700 transition"
-            >
+            <button id="test-voice-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-semibold text-indigo-700 transition">
               Probar voz actual
+            </button>
+          </div>
+
+          <div class="vocab-card rounded-2xl p-5 sm:p-6 flex items-center justify-between gap-4">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Estilo del menú lateral</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Cambia entre Opción 1 (oscuro con morado) y Opción 2 (claro con morado).</p>
+            </div>
+            <button id="theme-toggle-btn" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-semibold text-indigo-700 transition shrink-0">
+              <span id="theme-toggle-icon">☀️</span> <span id="theme-toggle-label">Cambiar a menú claro</span>
             </button>
           </div>
         </section>
@@ -609,31 +587,33 @@
       </div>
     </main>
 
-    <!-- Barra de navegación inferior fija (móvil) -->
-    <nav class="bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-4 px-2 pt-2" aria-label="Navegación móvil">
-      <button type="button" data-tab-target="today" class="mobile-nav-btn nav-btn active flex flex-col items-center gap-1 py-1">
-        <span class="text-xs font-semibold">Inicio</span>
-        <span class="nav-indicator w-6 h-0.5 rounded-full bg-indigo-600"></span>
+    <!-- Barra de navegación inferior móvil -->
+    <nav class="bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 px-1 pt-2" aria-label="Navegación móvil">
+      <button type="button" data-tab-target="dashboard" class="mobile-nav-btn nav-btn active flex flex-col items-center gap-1 py-1">
+        <span class="text-[11px] font-semibold">Inicio</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="review" class="mobile-nav-btn nav-btn relative flex flex-col items-center gap-1 py-1">
-        <span class="text-xs font-semibold">Repaso</span>
-        <span data-due-badge class="hidden absolute top-0 right-4 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">0</span>
-        <span class="nav-indicator w-6 h-0.5 rounded-full bg-indigo-600"></span>
+      <button type="button" data-tab-target="lessons" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
+        <span class="text-[11px] font-semibold">Lecciones</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="library" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
-        <span class="text-xs font-semibold">Biblioteca</span>
-        <span class="nav-indicator w-6 h-0.5 rounded-full bg-indigo-600"></span>
+      <button type="button" data-tab-target="roleplay" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
+        <span class="text-[11px] font-semibold">Roleplay</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
-      <button type="button" data-tab-target="profile" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
-        <span class="text-xs font-semibold">Perfil</span>
-        <span class="nav-indicator w-6 h-0.5 rounded-full bg-indigo-600"></span>
+      <button type="button" data-tab-target="exams" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
+        <span class="text-[11px] font-semibold">Exámenes</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
+      </button>
+      <button type="button" data-tab-target="howtosay" class="mobile-nav-btn nav-btn flex flex-col items-center gap-1 py-1">
+        <span class="text-[11px] font-semibold">¿Cómo...?</span>
+        <span class="nav-indicator w-5 h-0.5 rounded-full bg-indigo-600"></span>
       </button>
     </nav>
   </div>
 
-  <!-- Contenedor de notificaciones Toast -->
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/ui.js"></script>
+  <script type="module" src="./js/ui.js?v=3"></script>
 </body>
 </html>

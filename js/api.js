@@ -1,9 +1,5 @@
 /**
  * Cliente HTTP hacia el Proxy Seguro en Google Apps Script (`Code.gs`).
- *
- * NOTA TÉCNICA SOBRE CORS EN GOOGLE APPS SCRIPT:
- * Se envía `Content-Type: text/plain;charset=utf-8` (petición CORS simple) para evitar
- * preflights `OPTIONS` que los servidores de Google Apps Script no responden.
  */
 
 import { GAS_PROXY_URL, isGasConfigured } from './firebase-config.js';
@@ -43,47 +39,75 @@ async function postToProxy(bodyObj) {
 }
 
 /**
- * Solicita a Gemini un tema del día y 3 preguntas cotidianas en español.
- * @param {{ userEmail: string, profile: object, customTopic?: string }} payload
- * @returns {Promise<{ topic: string, questions: string[] }>}
- */
-export async function requestDailyQuestions({ userEmail, profile, customTopic = '' }) {
-  const data = await postToProxy({
-    action: 'get_daily_questions',
-    userEmail,
-    profile,
-    customTopic,
-  });
-
-  return {
-    topic: data.topic || 'Tu día en inglés',
-    questions: Array.isArray(data.questions) ? data.questions : [],
-  };
-}
-
-/**
- * Solicita palabras clave + sesión de oraciones cotidianas personalizadas a Gemini.
- * @param {{ userEmail: string, profile: object, excludeWords: string[], dailyContext?: object | null, sentenceCount?: number }} payload
- * @returns {Promise<{ words: Array<object>, sentences: Array<object> }>}
+ * 1. Solicita la lección diaria: palabras clave (con ejemplos en 3 tiempos) + 5 oraciones cotidianas.
  */
 export async function requestDailyVocabulary({
   userEmail,
   profile,
   excludeWords,
-  dailyContext = null,
-  sentenceCount = 4,
+  sentenceCount = 5,
 }) {
   const data = await postToProxy({
     action: 'generate_vocabulary',
     userEmail,
     profile,
     excludeWords,
-    dailyContext,
     sentenceCount,
   });
 
   return {
+    lessonTitle: data.lessonTitle || 'Lección diaria personalizada',
     words: Array.isArray(data.words) ? data.words : [],
     sentences: Array.isArray(data.sentences) ? data.sentences : [],
   };
+}
+
+/**
+ * 2. Ejecuta un turno del Roleplay (4 participaciones IA + 4 participaciones usuario).
+ */
+export async function requestRoleplayTurn({
+  userEmail,
+  profile,
+  lessonWords,
+  history,
+  userTurnNumber,
+}) {
+  const data = await postToProxy({
+    action: 'roleplay_turn',
+    userEmail,
+    profile,
+    lessonWords,
+    history,
+    userTurnNumber,
+  });
+
+  return data.roleplay;
+}
+
+/**
+ * 3. Genera un examen interactivo de 5 preguntas basado en la lección.
+ */
+export async function requestLessonExam({ userEmail, profile, lessonItems }) {
+  const data = await postToProxy({
+    action: 'generate_exam',
+    userEmail,
+    profile,
+    lessonItems,
+  });
+
+  return data.exam;
+}
+
+/**
+ * 4. Consulta "¿Cómo se dice...?" para obtener la forma más natural en inglés.
+ */
+export async function requestHowToSay({ userEmail, profile, queryEs }) {
+  const data = await postToProxy({
+    action: 'how_to_say',
+    userEmail,
+    profile,
+    queryEs,
+  });
+
+  return data.answer;
 }

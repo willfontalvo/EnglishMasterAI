@@ -188,15 +188,39 @@ export async function saveGeneratedWords(uid, rawWords) {
 
     const initialSm2 = createInitialSm2();
 
+    const te = item.tenseExamples;
+    let exampleContext = String(item.exampleContext || '').trim();
+    let exampleTranslation = String(item.exampleTranslation || '').trim();
+
+    if (
+      isVerb &&
+      te &&
+      typeof te === 'object' &&
+      te.baseEn &&
+      te.pastEn &&
+      te.participleEn
+    ) {
+      exampleContext = [
+        String(te.baseEn).trim().slice(0, 155),
+        String(te.pastEn).trim().slice(0, 155),
+        String(te.participleEn).trim().slice(0, 155),
+      ].join(' || ');
+
+      exampleTranslation = [
+        String(te.baseEs || '').trim().slice(0, 155),
+        String(te.pastEs || '').trim().slice(0, 155),
+        String(te.participleEs || '').trim().slice(0, 155),
+      ].join(' || ');
+    }
+
     const record = {
       word: cleanWord.slice(0, 100),
       type,
       forms,
       translation: String(item.translation || '').trim().slice(0, 200) || 'Sin traducción',
       phonetic: String(item.phonetic || '').trim().slice(0, 100),
-      exampleContext: String(item.exampleContext || '').trim().slice(0, 500) || cleanWord,
-      exampleTranslation:
-        String(item.exampleTranslation || '').trim().slice(0, 500) || 'Sin traducción',
+      exampleContext: exampleContext.slice(0, 500) || cleanWord,
+      exampleTranslation: exampleTranslation.slice(0, 500) || 'Sin traducción',
       sm2: initialSm2,
       createdAt: serverTimestamp(),
     };
@@ -286,6 +310,45 @@ export async function updateWordSm2(uid, wordId, nextSm2) {
 export async function deleteVocabularyWord(uid, wordId) {
   const docRef = doc(db, 'users', uid, 'vocabulary', wordId);
   await deleteDoc(docRef);
+}
+
+/**
+ * Decodifica los ejemplos en Presente (base), Pasado (past) y Participio (participle)
+ * guardados en `exampleContext` / `exampleTranslation` con separador ` || `.
+ */
+export function parseTenseExamples(item) {
+  const enParts = String(item?.exampleContext || '')
+    .split(' || ')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const esParts = String(item?.exampleTranslation || '')
+    .split(' || ')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const baseEn = enParts[0] || item?.word || '';
+  const baseEs = esParts[0] || item?.translation || '';
+
+  const pastEn =
+    enParts[1] ||
+    (item?.forms?.past ? `Yesterday, I ${item.forms.past} ...` : baseEn);
+  const pastEs =
+    esParts[1] ||
+    (enParts[1] ? baseEs : `Pasado de "${item?.word || ''}" (${item?.forms?.past || ''}). Genera una nueva lección para ejemplos en 3 tiempos.`);
+
+  const participleEn =
+    enParts[2] ||
+    (item?.forms?.participle ? `I have ${item.forms.participle} ...` : baseEn);
+  const participleEs =
+    esParts[2] ||
+    (enParts[2] ? baseEs : `Participio de "${item?.word || ''}" (${item?.forms?.participle || ''}).`);
+
+  return {
+    base: { en: baseEn, es: baseEs },
+    past: { en: pastEn, es: pastEs },
+    participle: { en: participleEn, es: participleEs },
+    hasAllTenses: enParts.length >= 3,
+  };
 }
 
 function clampInt(value, min, max, fallback) {

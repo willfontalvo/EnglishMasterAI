@@ -1,7 +1,8 @@
 /**
- * Controlador principal de la Interfaz de Usuario (Mobile-First).
- * Orquesta Autenticación, Perfil, Generación diaria con IA, Repaso SM-2,
- * Biblioteca de vocabulario y Pronunciación con Web Speech API (en-US).
+ * English Master AI — Controlador principal de Interfaz.
+ * Secciones: Inicio, Lecciones (3 tiempos interactivos + 5 oraciones + Anki 1 a 1),
+ * Roleplay (4 turnos IA + 4 usuario), Exámenes, ¿Cómo se dice?, Progreso (SM-2 + Biblioteca),
+ * Perfil y Configuración.
  */
 
 import { isFirebaseConfigured, isGasConfigured } from './firebase-config.js';
@@ -13,12 +14,18 @@ import {
   getDueVocabulary,
   getExcludeWords,
   getUserProfile,
+  parseTenseExamples,
   saveGeneratedSentences,
   saveGeneratedWords,
   saveUserProfile,
   updateWordSm2,
 } from './db.js';
-import { requestDailyQuestions, requestDailyVocabulary } from './api.js';
+import {
+  requestDailyVocabulary,
+  requestHowToSay,
+  requestLessonExam,
+  requestRoleplayTurn,
+} from './api.js';
 import { calculateSm2, previewSm2Intervals } from './sm2.js';
 
 const TYPE_META = {
@@ -35,9 +42,15 @@ const TYPE_META = {
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   expression: {
-    label: 'Oración / Expresión',
+    label: 'Oración cotidiana',
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
+};
+
+const TENSE_LABELS = {
+  base: 'Presente (Base)',
+  past: 'Pasado (Past)',
+  participle: 'Participio (Participle)',
 };
 
 const state = {
@@ -45,26 +58,47 @@ const state = {
   profile: null,
   allWords: [],
   dueWords: [],
+  lessonTitle: '',
   todayGenerated: [],
   todaySentences: [],
   studyMode: 'anki',
   studyIndex: 0,
   studyCompleted: false,
-  dailyTopic: '',
-  dailyQuestions: [],
+  selectedTenses: {}, // { [wordId]: 'base' | 'past' | 'participle' }
   preferredVoiceName: localStorage.getItem('vocab_voice_name') || '',
   preferredVoiceRate: Number(localStorage.getItem('vocab_voice_rate')) || 0.82,
-  activeTab: 'today',
+  activeTab: 'dashboard',
+  progressSubtab: 'review',
   authMode: 'login',
   reviewIndex: 0,
   reviewRevealed: false,
   librarySearch: '',
   libraryFilter: 'all',
   isGenerating: false,
-  isAskingQuestions: false,
+  // Roleplay state (4 AI turns + 4 User turns)
+  roleplay: {
+    active: false,
+    loading: false,
+    scenarioTitle: '',
+    userTurnNumber: 0,
+    history: [], // { role: 'ai' | 'user', text, translation?, correction? }
+    suggestedReplyEn: '',
+    isFinished: false,
+    finalScore: null,
+    finalFeedbackEs: '',
+  },
+  // Exam state
+  exam: {
+    loading: false,
+    title: '',
+    questions: [],
+    answers: {}, // { [qIndex]: selectedOptionIndex }
+    submitted: false,
+  },
+  // ¿Cómo se dice? history
+  howToSayHistory: [],
 };
 
-// --- Referencias del DOM ---
 const el = {
   configWarning: document.getElementById('config-warning'),
   authView: document.getElementById('auth-view'),
@@ -86,6 +120,8 @@ const el = {
   progressRingArc: document.getElementById('progress-ring-arc'),
   progressRingPct: document.getElementById('progress-ring-pct'),
   progressRingCaption: document.getElementById('progress-ring-caption'),
+  dashboardLessonTitle: document.getElementById('dashboard-lesson-title'),
+  dashStatusLesson: document.getElementById('dash-status-lesson'),
   themeToggleBtn: document.getElementById('theme-toggle-btn'),
   themeToggleLabel: document.getElementById('theme-toggle-label'),
   themeToggleIcon: document.getElementById('theme-toggle-icon'),
@@ -95,10 +131,14 @@ const el = {
   navButtons: document.querySelectorAll('[data-tab-target]'),
   dueNavBadges: document.querySelectorAll('[data-due-badge]'),
   tabPanels: {
-    today: document.getElementById('tab-today'),
-    review: document.getElementById('tab-review'),
-    library: document.getElementById('tab-library'),
+    dashboard: document.getElementById('tab-dashboard'),
+    lessons: document.getElementById('tab-lessons'),
+    roleplay: document.getElementById('tab-roleplay'),
+    exams: document.getElementById('tab-exams'),
+    howtosay: document.getElementById('tab-howtosay'),
+    progress: document.getElementById('tab-progress'),
     profile: document.getElementById('tab-profile'),
+    settings: document.getElementById('tab-settings'),
   },
 
   statTotal: document.getElementById('stat-total'),
@@ -107,14 +147,7 @@ const el = {
   dailyGoalSummary: document.getElementById('daily-goal-summary'),
   profileIncompleteBanner: document.getElementById('profile-incomplete-banner'),
   goProfileFromBannerBtn: document.getElementById('go-profile-from-banner'),
-  customTopicInput: document.getElementById('custom-topic-input'),
-  askQuestionsBtn: document.getElementById('ask-questions-btn'),
   generateBtn: document.getElementById('generate-btn'),
-  dailyQaPanel: document.getElementById('daily-qa-panel'),
-  dailyTopicBadge: document.getElementById('daily-topic-badge'),
-  refreshQuestionsBtn: document.getElementById('refresh-questions-btn'),
-  dailyQuestionsList: document.getElementById('daily-questions-list'),
-  generateFromQaBtn: document.getElementById('generate-from-qa-btn'),
   generateStatus: document.getElementById('generate-status'),
   todayStudyBar: document.getElementById('today-study-bar'),
   todayStudyProgress: document.getElementById('today-study-progress'),
@@ -126,12 +159,37 @@ const el = {
   todayWordsHeading: document.getElementById('today-words-heading'),
   todayCardsContainer: document.getElementById('today-cards-container'),
 
-  reviewContainer: document.getElementById('review-container'),
+  // Roleplay
+  startRoleplayBtn: document.getElementById('start-roleplay-btn'),
+  roleplayScenarioSubtitle: document.getElementById('roleplay-scenario-subtitle'),
+  roleplayTurnBadge: document.getElementById('roleplay-turn-badge'),
+  roleplayChatBox: document.getElementById('roleplay-chat-box'),
+  roleplayForm: document.getElementById('roleplay-form'),
+  roleplayHintBox: document.getElementById('roleplay-hint-box'),
+  roleplayInput: document.getElementById('roleplay-input'),
+  roleplaySendBtn: document.getElementById('roleplay-send-btn'),
 
+  // Exams
+  startExamBtn: document.getElementById('start-exam-btn'),
+  examContainer: document.getElementById('exam-container'),
+
+  // ¿Cómo se dice?
+  howToSayForm: document.getElementById('howtosay-form'),
+  howToSayInput: document.getElementById('howtosay-input'),
+  howToSaySubmitBtn: document.getElementById('howtosay-submit-btn'),
+  howToSayResults: document.getElementById('howtosay-results'),
+
+  // Progress (Review + Library)
+  subtabReviewBtn: document.getElementById('subtab-review-btn'),
+  subtabLibraryBtn: document.getElementById('subtab-library-btn'),
+  progressReviewPanel: document.getElementById('progress-review-panel'),
+  progressLibraryPanel: document.getElementById('progress-library-panel'),
+  reviewContainer: document.getElementById('review-container'),
   librarySearchInput: document.getElementById('library-search'),
   libraryFilterSelect: document.getElementById('library-filter'),
   libraryList: document.getElementById('library-list'),
 
+  // Profile & Settings
   profileForm: document.getElementById('profile-form'),
   profileName: document.getElementById('profile-name'),
   profileLevel: document.getElementById('profile-level'),
@@ -184,23 +242,18 @@ function resetState() {
   state.todaySentences = [];
   state.studyIndex = 0;
   state.studyCompleted = false;
-  state.dailyTopic = '';
-  state.dailyQuestions = [];
+  state.selectedTenses = {};
   state.reviewIndex = 0;
   state.reviewRevealed = false;
+  state.howToSayHistory = [];
 }
 
 function renderConfigBanner() {
   const missing = [];
-  if (!isFirebaseConfigured()) missing.push('Firebase (`FIREBASE_CONFIG`)');
-  if (!isGasConfigured()) missing.push('Proxy Google Apps Script (`GAS_PROXY_URL`)');
-
+  if (!isFirebaseConfigured()) missing.push('Firebase');
+  if (!isGasConfigured()) missing.push('Google Apps Script');
   if (missing.length > 0) {
-    el.configWarning.innerHTML = `
-      <strong class="font-semibold text-amber-200">Configuración pendiente:</strong>
-      completa ${missing.join(' y ')} en <code class="px-1 py-0.5 rounded bg-slate-900/70 text-amber-300">js/firebase-config.js</code>.
-      Consulta el <code class="px-1 py-0.5 rounded bg-slate-900/70 text-amber-300">README.md</code>.
-    `;
+    el.configWarning.textContent = `Configuración pendiente: ${missing.join(' y ')} en js/firebase-config.js.`;
     el.configWarning.classList.remove('hidden');
   } else {
     el.configWarning.classList.add('hidden');
@@ -217,32 +270,22 @@ function bindEvents() {
   el.authForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     el.authError.classList.add('hidden');
-
-    if (!isFirebaseConfigured()) {
-      showAuthError('Primero configura tus credenciales de Firebase en js/firebase-config.js.');
-      return;
-    }
-
     const email = el.authEmail.value.trim();
     const password = el.authPassword.value;
     setButtonLoading(el.authSubmitBtn, true, state.authMode === 'login' ? 'Ingresando...' : 'Creando cuenta...');
-
     try {
       if (state.authMode === 'login') {
         await loginUser(email, password);
       } else {
         await registerUser(email, password);
-        showToast('Cuenta creada. Completa tu perfil para personalizar tu vocabulario.', 'success');
+        showToast('Cuenta creada. Completa tu perfil para comenzar.', 'success');
       }
       el.authForm.reset();
     } catch (error) {
-      showAuthError(error.message);
+      el.authError.textContent = error.message;
+      el.authError.classList.remove('hidden');
     } finally {
-      setButtonLoading(
-        el.authSubmitBtn,
-        false,
-        state.authMode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'
-      );
+      setButtonLoading(el.authSubmitBtn, false, state.authMode === 'login' ? 'Iniciar sesión' : 'Crear cuenta');
     }
   });
 
@@ -255,48 +298,47 @@ function bindEvents() {
 
   el.themeToggleBtn?.addEventListener('click', () => {
     const current = document.documentElement.getAttribute('data-sidebar-theme') || 'dark';
-    const next = current === 'dark' ? 'light' : 'dark';
-    applySidebarTheme(next);
+    applySidebarTheme(current === 'dark' ? 'light' : 'dark');
   });
 
   el.navButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      switchTab(btn.dataset.tabTarget);
-    });
+    btn.addEventListener('click', () => switchTab(btn.dataset.tabTarget));
   });
 
   el.goProfileFromBannerBtn.addEventListener('click', () => switchTab('profile'));
 
-  el.askQuestionsBtn.addEventListener('click', handleAskDailyQuestions);
-  el.refreshQuestionsBtn.addEventListener('click', handleAskDailyQuestions);
-  el.generateFromQaBtn.addEventListener('click', () => handleGenerateVocabulary(true));
-  el.generateBtn.addEventListener('click', () => handleGenerateVocabulary(false));
+  // Lecciones
+  el.generateBtn.addEventListener('click', handleGenerateLesson);
   el.toggleStudyModeBtn.addEventListener('click', () => {
     state.studyMode = state.studyMode === 'anki' ? 'list' : 'anki';
-    renderTodaySection();
+    renderLessonsSection();
   });
 
-  if (el.voiceSelect) {
-    el.voiceSelect.addEventListener('change', (e) => {
-      state.preferredVoiceName = e.target.value;
-      localStorage.setItem('vocab_voice_name', state.preferredVoiceName);
-    });
-  }
-  if (el.voiceRate) {
-    el.voiceRate.value = String(state.preferredVoiceRate);
-    el.voiceRate.addEventListener('change', (e) => {
-      state.preferredVoiceRate = Number(e.target.value) || 0.82;
-      localStorage.setItem('vocab_voice_rate', String(state.preferredVoiceRate));
-    });
-  }
-  if (el.testVoiceBtn) {
-    el.testVoiceBtn.addEventListener('click', () => {
-      speakEnglish('Hello! I am going to check the engine and wash the dishes today.', el.testVoiceBtn);
-    });
-  }
+  // Roleplay
+  el.startRoleplayBtn.addEventListener('click', handleStartRoleplay);
+  el.roleplayForm.addEventListener('submit', handleRoleplayReply);
 
+  // Exámenes
+  el.startExamBtn.addEventListener('click', handleStartExam);
+
+  // ¿Cómo se dice?
+  el.howToSayForm.addEventListener('submit', handleHowToSaySubmit);
+
+  // Progreso subtabs
+  el.subtabReviewBtn.addEventListener('click', () => switchProgressSubtab('review'));
+  el.subtabLibraryBtn.addEventListener('click', () => switchProgressSubtab('library'));
+
+  el.librarySearchInput.addEventListener('input', (e) => {
+    state.librarySearch = e.target.value.trim().toLowerCase();
+    renderLibrary();
+  });
+  el.libraryFilterSelect.addEventListener('change', (e) => {
+    state.libraryFilter = e.target.value;
+    renderLibrary();
+  });
+
+  // Perfil
   el.profileForm.addEventListener('submit', handleSaveProfile);
-
   el.loadPresetBtn.addEventListener('click', () => {
     el.profileName.value = el.profileName.value.trim() || 'Wilberto';
     el.profileLevel.value = 'A1';
@@ -307,26 +349,49 @@ function bindEvents() {
     el.goalIrregular.value = 2;
     el.goalRegular.value = 1;
     el.goalNouns.value = 2;
-    showToast('Plantilla cargada. Pulsa "Guardar perfil" para aplicar.', 'info');
+    showToast('Plantilla cargada. Pulsa "Guardar perfil".', 'info');
   });
 
-  el.librarySearchInput.addEventListener('input', (e) => {
-    state.librarySearch = e.target.value.trim().toLowerCase();
-    renderLibrary();
+  // Configuración de voz
+  el.voiceSelect?.addEventListener('change', (e) => {
+    state.preferredVoiceName = e.target.value;
+    localStorage.setItem('vocab_voice_name', state.preferredVoiceName);
+  });
+  if (el.voiceRate) {
+    el.voiceRate.value = String(state.preferredVoiceRate);
+    el.voiceRate.addEventListener('change', (e) => {
+      state.preferredVoiceRate = Number(e.target.value) || 0.82;
+      localStorage.setItem('vocab_voice_rate', String(state.preferredVoiceRate));
+    });
+  }
+  el.testVoiceBtn?.addEventListener('click', () => {
+    speakEnglish('Hello! Yesterday I checked the engine and today I am learning new sentences.', el.testVoiceBtn);
   });
 
-  el.libraryFilterSelect.addEventListener('change', (e) => {
-    state.libraryFilter = e.target.value;
-    renderLibrary();
-  });
-
-  // Delegación global para botones de audio (Web Speech API)
+  // Delegación global: Audio + Selector interactivo de tiempos verbales (Base / Past / Participle)
   document.addEventListener('click', (e) => {
+    const tenseBtn = e.target.closest('[data-select-tense]');
+    if (tenseBtn) {
+      const wordId = tenseBtn.dataset.wordId;
+      const tense = tenseBtn.dataset.selectTense; // 'base' | 'past' | 'participle'
+      const formWord = tenseBtn.dataset.formWord || '';
+      if (wordId && tense) {
+        state.selectedTenses[wordId] = tense;
+        if (formWord) {
+          speakEnglish(formWord, tenseBtn);
+        }
+        renderLessonsSection();
+        renderReviewSection();
+      }
+      return;
+    }
+
     const slowBtn = e.target.closest('[data-speak-slow]');
     if (slowBtn) {
       speakEnglish(slowBtn.dataset.speakSlow, slowBtn, 0.65);
       return;
     }
+
     const speakBtn = e.target.closest('[data-speak]');
     if (speakBtn) {
       speakEnglish(speakBtn.dataset.speak, speakBtn);
@@ -338,7 +403,7 @@ function renderAuthMode() {
   el.authError.classList.add('hidden');
   if (state.authMode === 'login') {
     el.authTitle.textContent = 'Iniciar sesión';
-    el.authSubtitle.textContent = 'Accede a tu vocabulario diario personalizado.';
+    el.authSubtitle.textContent = 'Accede a tus lecciones diarias personalizadas.';
     el.authSubmitBtn.textContent = 'Iniciar sesión';
     el.authToggleBtn.textContent = '¿Primera vez? Crear cuenta';
   } else {
@@ -349,12 +414,7 @@ function renderAuthMode() {
   }
 }
 
-function showAuthError(message) {
-  el.authError.textContent = message;
-  el.authError.classList.remove('hidden');
-}
-
-// --- Carga de datos del usuario ---
+// --- Carga de datos ---
 async function loadUserData() {
   try {
     const uid = state.user.uid;
@@ -373,11 +433,10 @@ async function loadUserData() {
     renderHeader();
     renderStats();
     populateProfileForm();
-    renderTodaySection();
+    renderLessonsSection();
     renderReviewSection();
     renderLibrary();
 
-    // Si es un usuario nuevo sin perfil configurado, llevarlo directo a Perfil
     if (!profile) {
       switchTab('profile');
       showToast('Configura tu perfil y rutina diaria para comenzar.', 'info');
@@ -391,6 +450,7 @@ async function loadUserData() {
 }
 
 function switchTab(tabName) {
+  if (!el.tabPanels[tabName]) return;
   state.activeTab = tabName;
 
   Object.entries(el.tabPanels).forEach(([key, panel]) => {
@@ -398,26 +458,36 @@ function switchTab(tabName) {
   });
 
   el.navButtons.forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tabTarget === tabName);
+    if (btn.classList.contains('nav-btn')) {
+      btn.classList.toggle('active', btn.dataset.tabTarget === tabName);
+    }
   });
 }
 
+function switchProgressSubtab(sub) {
+  state.progressSubtab = sub;
+  const isReview = sub === 'review';
+  el.progressReviewPanel.classList.toggle('hidden', !isReview);
+  el.progressLibraryPanel.classList.toggle('hidden', isReview);
+
+  el.subtabReviewBtn.className = isReview
+    ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition'
+    : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition';
+  el.subtabLibraryBtn.className = !isReview
+    ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition'
+    : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition';
+}
+
 function initSidebarTheme() {
-  const saved = localStorage.getItem('vocab_sidebar_theme') || 'dark';
-  applySidebarTheme(saved);
+  applySidebarTheme(localStorage.getItem('vocab_sidebar_theme') || 'dark');
 }
 
 function applySidebarTheme(theme) {
   document.documentElement.setAttribute('data-sidebar-theme', theme);
   localStorage.setItem('vocab_sidebar_theme', theme);
   if (el.themeToggleLabel && el.themeToggleIcon) {
-    if (theme === 'dark') {
-      el.themeToggleLabel.textContent = 'Cambiar a menú claro';
-      el.themeToggleIcon.textContent = '☀️';
-    } else {
-      el.themeToggleLabel.textContent = 'Cambiar a menú oscuro';
-      el.themeToggleIcon.textContent = '🌙';
-    }
+    el.themeToggleLabel.textContent = theme === 'dark' ? 'Cambiar a menú claro' : 'Cambiar a menú oscuro';
+    el.themeToggleIcon.textContent = theme === 'dark' ? '☀️' : '🌙';
   }
 }
 
@@ -428,42 +498,34 @@ function renderHeader() {
 
   el.headerUserName.textContent = displayName;
   el.headerUserLevel.textContent = `Nivel ${level}`;
-  if (el.sidebarAvatar) {
-    el.sidebarAvatar.textContent = displayName.charAt(0).toUpperCase();
-  }
-  if (el.greetingTitle) {
-    el.greetingTitle.textContent = `¡Hola, ${displayName}! 👋`;
-  }
-  if (el.greetingLevelPill) {
-    el.greetingLevelPill.textContent = levelLabelMap[level] || `Nivel ${level}`;
-  }
+  if (el.sidebarAvatar) el.sidebarAvatar.textContent = displayName.charAt(0).toUpperCase();
+  if (el.greetingTitle) el.greetingTitle.textContent = `¡Hola, ${displayName}! 👋`;
+  if (el.greetingLevelPill) el.greetingLevelPill.textContent = levelLabelMap[level] || `Nivel ${level}`;
 }
 
 function renderStats() {
   const total = state.allWords.length;
   const due = state.dueWords.length;
   const mastered = state.allWords.filter((w) => (w.sm2?.interval || 0) >= 21).length;
-  const reviewedTodayOrUpToDate = total > 0 ? Math.max(0, total - due) : 0;
-  const pct = total > 0 ? Math.round((reviewedTodayOrUpToDate / total) * 100) : 0;
+  const upToDate = total > 0 ? Math.max(0, total - due) : 0;
+  const pct = total > 0 ? Math.round((upToDate / total) * 100) : 0;
 
   el.statTotal.textContent = String(total);
   el.statDue.textContent = String(due);
   el.statMastered.textContent = String(mastered);
 
-  // Actualizar anillo circular de progreso
   if (el.progressRingArc && el.progressRingPct) {
     const circumference = 251.2;
-    const offset = circumference - (pct / 100) * circumference;
-    el.progressRingArc.style.strokeDashoffset = String(offset);
+    el.progressRingArc.style.strokeDashoffset = String(circumference - (pct / 100) * circumference);
     el.progressRingPct.textContent = `${pct}%`;
   }
   if (el.progressRingCaption) {
     const level = state.profile?.englishLevel || 'A1';
     el.progressRingCaption.textContent =
       total === 0
-        ? `Nivel actual: ${level} · Empieza tu primera sesión`
+        ? `Nivel actual: ${level} · Genera tu primera lección`
         : due === 0
-          ? `Nivel actual: ${level} · ¡Al día con tus repasos!`
+          ? `Nivel actual: ${level} · ¡Al día con tu repaso!`
           : `Nivel actual: ${level} · ${due} pendiente(s) por repasar`;
   }
 
@@ -477,23 +539,28 @@ function renderStats() {
   });
 }
 
-// --- Pestaña: Hoy (Preguntas guiadas + Estudio 1 a 1 estilo Anki) ---
+// --- LECCIONES (Vocabulario 3 tiempos + 5 Oraciones cotidianas + Anki 1 a 1) ---
 function getTodayStudyDeck() {
-  return [...state.todaySentences, ...state.todayGenerated];
+  return [...state.todayGenerated, ...state.todaySentences];
 }
 
-function renderTodaySection() {
+function getCurrentLessonContextItems() {
+  const todayDeck = getTodayStudyDeck();
+  if (todayDeck.length > 0) return todayDeck;
+  return state.allWords.slice(0, 12);
+}
+
+function renderLessonsSection() {
   const goal = state.profile?.dailyGoal || DEFAULT_PROFILE.dailyGoal;
   const totalGoal =
     Number(goal.irregularVerbs || 0) + Number(goal.regularVerbs || 0) + Number(goal.nouns || 0);
 
-  el.dailyGoalSummary.textContent = `${goal.irregularVerbs} irregulares · ${goal.regularVerbs} regulares · ${goal.nouns} sustantivos (${totalGoal} palabras) + 4 oraciones cotidianas`;
+  el.dailyGoalSummary.textContent = `${goal.irregularVerbs} irregulares · ${goal.regularVerbs} regulares · ${goal.nouns} sustantivos (${totalGoal} palabras) + 5 oraciones cotidianas`;
 
   const isProfileComplete =
     Boolean(state.profile?.name) &&
     Array.isArray(state.profile?.professions) &&
     state.profile.professions.length > 0;
-
   el.profileIncompleteBanner.classList.toggle('hidden', isProfileComplete);
 
   const deck = getTodayStudyDeck();
@@ -502,15 +569,21 @@ function renderTodaySection() {
     el.todayStudyBar.classList.add('hidden');
     el.todayListWrapper.classList.add('hidden');
     el.todayAnkiContainer.innerHTML = `
-      <div class="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center">
-        <p class="text-sm text-slate-500">
-          Pulsa <strong class="text-indigo-600">Hacerme preguntas de hoy</strong> para contarme en español
-          sobre tu día y recibir <strong class="text-indigo-600">oraciones cotidianas</strong> +
-          <strong class="text-slate-800">vocabulario clave</strong> tarjeta por tarjeta.
+      <div class="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-7 text-center">
+        <p class="text-sm text-slate-600">
+          Pulsa <strong class="text-indigo-600">Generar Lección de Hoy</strong> para recibir tu vocabulario con ejemplos en
+          <strong>Presente, Pasado y Participio</strong> + <strong>5 oraciones cotidianas</strong>.
         </p>
       </div>
     `;
     return;
+  }
+
+  if (state.lessonTitle && el.dashboardLessonTitle) {
+    el.dashboardLessonTitle.textContent = state.lessonTitle;
+  }
+  if (el.dashStatusLesson) {
+    el.dashStatusLesson.textContent = state.studyCompleted ? 'Completada' : 'En progreso';
   }
 
   el.todayStudyBar.classList.remove('hidden');
@@ -520,31 +593,29 @@ function renderTodaySection() {
   if (state.studyMode === 'list') {
     el.todayAnkiContainer.innerHTML = '';
     el.todayListWrapper.classList.remove('hidden');
-    el.todayStudyProgress.textContent = `${deck.length} tarjetas generadas hoy`;
+    el.todayStudyProgress.textContent = `${deck.length} tarjetas en la lección de hoy`;
 
     if (state.todaySentences.length > 0) {
       el.todaySentencesSection.classList.remove('hidden');
       el.todaySentencesContainer.innerHTML = state.todaySentences
-        .map((item) => renderVocabCardHtml(item))
+        .map((item) => renderVocabCardHtml(item, true))
         .join('');
     } else {
       el.todaySentencesSection.classList.add('hidden');
-      el.todaySentencesContainer.innerHTML = '';
     }
 
     if (state.todayGenerated.length > 0) {
       el.todayWordsHeading.classList.remove('hidden');
       el.todayCardsContainer.innerHTML = state.todayGenerated
-        .map((word) => renderVocabCardHtml(word))
+        .map((word) => renderVocabCardHtml(word, true))
         .join('');
     } else {
       el.todayWordsHeading.classList.add('hidden');
-      el.todayCardsContainer.innerHTML = '';
     }
     return;
   }
 
-  // Modo Anki: 1 tarjeta a la vez
+  // Modo Anki 1 a 1
   el.todayListWrapper.classList.add('hidden');
 
   if (state.studyCompleted || state.studyIndex >= deck.length) {
@@ -555,37 +626,31 @@ function renderTodaySection() {
           ✓
         </div>
         <div>
-          <h3 class="text-lg font-bold text-slate-900">¡Sesión de hoy completada!</h3>
+          <h3 class="text-lg font-bold text-slate-900">¡Lección completada!</h3>
           <p class="mt-1.5 text-sm text-slate-500">
-            Entendiste las ${deck.length} tarjetas de hoy. Ya están guardadas en tu biblioteca y listas para tu repaso SM-2.
+            Ahora pon en práctica estas ${deck.length} tarjetas con el <strong>Roleplay (4 turnos)</strong> y el <strong>Examen</strong>.
           </p>
         </div>
-        <div class="flex flex-col sm:flex-row justify-center gap-2.5 pt-1">
-          <button
-            id="restart-today-study-btn"
-            type="button"
-            class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-700 transition"
-          >
-            Repasar esta sesión otra vez
+        <div class="flex flex-wrap justify-center gap-2.5 pt-1">
+          <button id="go-roleplay-after-lesson" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold">
+            Practicar Roleplay
           </button>
-          <button
-            id="go-sm2-review-btn"
-            type="button"
-            class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold"
-          >
-            Ir a Repaso SM-2
+          <button id="go-exam-after-lesson" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-sm font-semibold transition">
+            Hacer Examen
+          </button>
+          <button id="restart-today-study-btn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">
+            Repasar tarjetas
           </button>
         </div>
       </div>
     `;
 
+    document.getElementById('go-roleplay-after-lesson')?.addEventListener('click', () => switchTab('roleplay'));
+    document.getElementById('go-exam-after-lesson')?.addEventListener('click', () => switchTab('exams'));
     document.getElementById('restart-today-study-btn')?.addEventListener('click', () => {
       state.studyIndex = 0;
       state.studyCompleted = false;
-      renderTodaySection();
-    });
-    document.getElementById('go-sm2-review-btn')?.addEventListener('click', () => {
-      switchTab('review');
+      renderLessonsSection();
     });
     return;
   }
@@ -602,20 +667,12 @@ function renderTodaySection() {
     ${renderVocabCardHtml(currentItem, true)}
 
     <div class="flex items-center gap-2.5">
-      <button
-        id="today-prev-btn"
-        type="button"
-        ${state.studyIndex === 0 ? 'disabled' : ''}
-        class="px-4 py-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-sm font-semibold transition ${state.studyIndex === 0 ? 'opacity-40 cursor-not-allowed' : ''}"
-      >
+      <button id="today-prev-btn" type="button" ${state.studyIndex === 0 ? 'disabled' : ''}
+        class="px-4 py-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-sm font-semibold transition ${state.studyIndex === 0 ? 'opacity-40 cursor-not-allowed' : ''}">
         ← Anterior
       </button>
-      <button
-        id="today-understood-btn"
-        type="button"
-        class="btn-brand flex-1 py-3.5 px-4 rounded-xl font-semibold text-sm"
-      >
-        ${state.studyIndex + 1 === deck.length ? 'Sí, la entendí · Finalizar sesión ✓' : 'Sí, la entendí → Siguiente'}
+      <button id="today-understood-btn" type="button" class="btn-brand flex-1 py-3.5 px-4 rounded-xl font-semibold text-sm">
+        ${state.studyIndex + 1 === deck.length ? 'Sí, la entendí · Finalizar lección ✓' : 'Sí, la entendí → Siguiente'}
       </button>
     </div>
   `;
@@ -623,142 +680,35 @@ function renderTodaySection() {
   document.getElementById('today-prev-btn')?.addEventListener('click', () => {
     if (state.studyIndex > 0) {
       state.studyIndex -= 1;
-      renderTodaySection();
+      renderLessonsSection();
     }
   });
-
   document.getElementById('today-understood-btn')?.addEventListener('click', () => {
-    if (state.studyIndex + 1 >= deck.length) {
-      state.studyCompleted = true;
-    } else {
-      state.studyIndex += 1;
-    }
-    renderTodaySection();
+    if (state.studyIndex + 1 >= deck.length) state.studyCompleted = true;
+    else state.studyIndex += 1;
+    renderLessonsSection();
   });
 }
 
-async function handleAskDailyQuestions() {
-  if (state.isAskingQuestions || state.isGenerating) return;
-
-  if (!state.profile?.name || !state.profile?.professions?.length) {
-    showToast('Primero completa y guarda tu perfil (nombre y profesiones).', 'error');
-    switchTab('profile');
-    return;
-  }
-
-  state.isAskingQuestions = true;
-  setButtonLoading(el.askQuestionsBtn, true, 'Preparando preguntas...');
-  el.generateStatus.classList.remove('hidden');
-  el.generateStatus.textContent = 'Pensando preguntas cotidianas para tu sesión de hoy...';
-
-  try {
-    const customTopic = el.customTopicInput.value.trim();
-    const { topic, questions } = await requestDailyQuestions({
-      userEmail: state.user.email,
-      profile: {
-        name: state.profile.name,
-        englishLevel: state.profile.englishLevel,
-        professions: state.profile.professions,
-        dailyRoutine: state.profile.dailyRoutine,
-      },
-      customTopic,
-    });
-
-    if (!questions.length) {
-      throw new Error('No se recibieron preguntas. Intenta de nuevo.');
-    }
-
-    state.dailyTopic = topic;
-    state.dailyQuestions = questions;
-    renderDailyQuestionsPanel();
-  } catch (error) {
-    console.error(error);
-    showToast(error.message, 'error');
-  } finally {
-    state.isAskingQuestions = false;
-    el.generateStatus.classList.add('hidden');
-    setButtonLoading(el.askQuestionsBtn, false, 'Hacerme preguntas de hoy');
-  }
-}
-
-function renderDailyQuestionsPanel() {
-  el.dailyTopicBadge.textContent = `Tema: ${state.dailyTopic}`;
-  el.dailyQuestionsList.innerHTML = state.dailyQuestions
-    .map(
-      (q, index) => `
-      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
-        <label for="daily-answer-${index}" class="block text-sm font-semibold text-slate-800">
-          ${index + 1}. ${escapeHtml(q)}
-        </label>
-        <textarea
-          id="daily-answer-${index}"
-          data-qa-index="${index}"
-          rows="2"
-          maxlength="300"
-          placeholder="Cuéntame brevemente en español..."
-          class="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-y"
-        ></textarea>
-      </div>
-    `
-    )
-    .join('');
-
-  el.dailyQaPanel.classList.remove('hidden');
-}
-
-async function handleGenerateVocabulary(useQaContext = false) {
+async function handleGenerateLesson() {
   if (state.isGenerating) return;
 
   if (!state.profile?.name || !state.profile?.professions?.length) {
-    showToast('Primero completa y guarda tu perfil (nombre y profesiones).', 'error');
+    showToast('Primero completa y guarda tu perfil.', 'error');
     switchTab('profile');
     return;
-  }
-
-  const goal = state.profile.dailyGoal || DEFAULT_PROFILE.dailyGoal;
-  const totalRequested =
-    Number(goal.irregularVerbs || 0) + Number(goal.regularVerbs || 0) + Number(goal.nouns || 0);
-  if (totalRequested <= 0) {
-    showToast('Tu meta diaria debe incluir al menos 1 palabra.', 'error');
-    switchTab('profile');
-    return;
-  }
-
-  let dailyContext = null;
-  const customTopic = el.customTopicInput.value.trim();
-
-  if (useQaContext && state.dailyQuestions.length > 0) {
-    const qa = state.dailyQuestions.map((question, idx) => {
-      const inputEl = document.getElementById(`daily-answer-${idx}`);
-      return {
-        question,
-        answer: inputEl ? inputEl.value.trim() : '',
-      };
-    });
-    dailyContext = {
-      topic: state.dailyTopic,
-      customTopic,
-      qa,
-    };
-  } else if (customTopic) {
-    dailyContext = {
-      topic: customTopic,
-      customTopic,
-      qa: [],
-    };
   }
 
   state.isGenerating = true;
-  setButtonLoading(el.generateBtn, true, 'Generando...');
-  setButtonLoading(el.generateFromQaBtn, true, 'Creando tu sesión...');
+  setButtonLoading(el.generateBtn, true, 'Generando lección...');
   el.generateStatus.classList.remove('hidden');
 
   try {
-    el.generateStatus.textContent = '1/3 Consultando tus palabras y frases guardadas para evitar repeticiones...';
+    el.generateStatus.textContent = '1/3 Revisando tu historial para evitar repeticiones...';
     const excludeWords = await getExcludeWords(state.user.uid);
 
-    el.generateStatus.textContent = '2/3 Creando tus oraciones cotidianas y vocabulario con Gemini...';
-    const { words, sentences } = await requestDailyVocabulary({
+    el.generateStatus.textContent = '2/3 Creando vocabulario (en 3 tiempos) y 5 oraciones cotidianas...';
+    const { lessonTitle, words, sentences } = await requestDailyVocabulary({
       userEmail: state.user.email,
       profile: {
         name: state.profile.name,
@@ -768,27 +718,22 @@ async function handleGenerateVocabulary(useQaContext = false) {
         dailyGoal: state.profile.dailyGoal,
       },
       excludeWords,
-      dailyContext,
-      sentenceCount: 4,
+      sentenceCount: 5,
     });
 
-    el.generateStatus.textContent = '3/3 Verificando duplicados y guardando en Firestore...';
+    el.generateStatus.textContent = '3/3 Guardando tarjetas en Firestore...';
     const [wordResult, sentenceResult] = await Promise.all([
       saveGeneratedWords(state.user.uid, words),
       saveGeneratedSentences(state.user.uid, sentences),
     ]);
 
     const totalSaved = wordResult.saved.length + sentenceResult.saved.length;
-    const totalSkipped = wordResult.skippedCount + sentenceResult.skippedCount;
-
     if (totalSaved === 0) {
-      showToast(
-        'Todas las palabras y oraciones devueltas ya existían en tu biblioteca. Intenta generar nuevamente.',
-        'info'
-      );
+      showToast('Las palabras devueltas ya existían. Intenta generar de nuevo.', 'info');
     } else {
-      state.todayGenerated = [...wordResult.saved, ...state.todayGenerated];
-      state.todaySentences = [...sentenceResult.saved, ...state.todaySentences];
+      state.lessonTitle = lessonTitle;
+      state.todayGenerated = wordResult.saved;
+      state.todaySentences = sentenceResult.saved;
       state.studyMode = 'anki';
       state.studyIndex = 0;
       state.studyCompleted = false;
@@ -800,15 +745,12 @@ async function handleGenerateVocabulary(useQaContext = false) {
       state.allWords = allWords;
       state.dueWords = dueWords;
 
-      el.dailyQaPanel.classList.add('hidden');
       renderStats();
-      renderTodaySection();
+      renderLessonsSection();
       renderReviewSection();
       renderLibrary();
-
-      const skippedMsg = totalSkipped > 0 ? ` (${totalSkipped} duplicada(s) descartada(s))` : '';
       showToast(
-        `¡Sesión lista! ${sentenceResult.saved.length} oraciones + ${wordResult.saved.length} palabras guardadas.${skippedMsg}`,
+        `¡Lección lista! ${wordResult.saved.length} palabras + ${sentenceResult.saved.length} oraciones cotidianas.`,
         'success'
       );
     }
@@ -818,33 +760,53 @@ async function handleGenerateVocabulary(useQaContext = false) {
   } finally {
     state.isGenerating = false;
     el.generateStatus.classList.add('hidden');
-    setButtonLoading(el.generateBtn, false, 'Generar directo');
-    setButtonLoading(el.generateFromQaBtn, false, 'Generar mi vocabulario y oraciones de hoy');
+    setButtonLoading(el.generateBtn, false, 'Generar Lección de Hoy');
   }
 }
 
+/**
+ * Renderiza una tarjeta de vocabulario u oración.
+ * Para verbos, los botones BASE / PAST / PARTICIPLE son interactivos:
+ * al tocarlos pronuncian ese tiempo y cambian el ejemplo al tiempo seleccionado.
+ */
 function renderVocabCardHtml(item, showSlowButton = false) {
   const meta = TYPE_META[item.type] || TYPE_META.noun;
-  const safeWord = escapeHtml(item.word);
-  const safePhonetic = escapeHtml(item.phonetic || '');
-  const safeTranslation = escapeHtml(item.translation || '');
-  const safeExample = escapeHtml(item.exampleContext || '');
-  const safeExampleEs = escapeHtml(item.exampleTranslation || '');
+  const wordId = item.id || item.word;
+  const activeTense = state.selectedTenses[wordId] || 'base';
+  const tenses = parseTenseExamples(item);
+  const currentExample = item.forms ? tenses[activeTense] || tenses.base : tenses.base;
+
+  const activeWordToSpeak = item.forms
+    ? item.forms[activeTense] || item.word
+    : item.word;
 
   const formsHtml = item.forms
     ? `
-      <div class="grid grid-cols-3 gap-2 mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-center">
-        <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Base</span>
-          <span class="text-sm font-bold text-slate-800">${escapeHtml(item.forms.base || '-')}</span>
-        </div>
-        <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Past</span>
-          <span class="text-sm font-bold text-amber-600">${escapeHtml(item.forms.past || '-')}</span>
-        </div>
-        <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Participle</span>
-          <span class="text-sm font-bold text-indigo-600">${escapeHtml(item.forms.participle || '-')}</span>
+      <div class="mt-4">
+        <p class="text-[11px] font-medium text-slate-400 mb-1.5">Toca un tiempo para escuchar su pronunciación y ver su ejemplo:</p>
+        <div class="grid grid-cols-3 gap-2">
+          ${['base', 'past', 'participle']
+            .map((tKey) => {
+              const isSelected = activeTense === tKey;
+              const formVal = item.forms[tKey] || '-';
+              const btnClass = isSelected
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-500/25'
+                : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200';
+              const subClass = isSelected ? 'text-indigo-100' : 'text-slate-400';
+              return `
+                <button
+                  type="button"
+                  data-select-tense="${tKey}"
+                  data-word-id="${escapeAttr(wordId)}"
+                  data-form-word="${escapeAttr(formVal)}"
+                  class="p-2.5 rounded-xl border text-center transition cursor-pointer ${btnClass}"
+                >
+                  <span class="block text-[10px] uppercase tracking-wider font-semibold ${subClass}">${tKey}</span>
+                  <span class="block text-sm font-bold mt-0.5">🔊 ${escapeHtml(formVal)}</span>
+                </button>
+              `;
+            })
+            .join('')}
         </div>
       </div>
     `
@@ -857,57 +819,479 @@ function renderVocabCardHtml(item, showSlowButton = false) {
           <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.badgeClass}">
             ${meta.label}
           </span>
-          <h3 class="mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900">${safeWord}</h3>
-          ${safePhonetic ? `<p class="text-sm text-indigo-600 font-mono mt-0.5">${safePhonetic}</p>` : ''}
+          <h3 class="mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900">${escapeHtml(activeWordToSpeak)}</h3>
+          ${item.phonetic ? `<p class="text-sm text-indigo-600 font-mono mt-0.5">${escapeHtml(item.phonetic)}</p>` : ''}
         </div>
         <div class="flex items-center gap-2 shrink-0">
           ${
             showSlowButton
               ? `
-                <button
-                  type="button"
-                  data-speak-slow="${escapeAttr(item.word)}"
-                  title="Escuchar más lento"
-                  class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition"
-                >
+                <button type="button" data-speak-slow="${escapeAttr(activeWordToSpeak)}" title="Escuchar lento"
+                  class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition">
                   🐢 Lento
                 </button>
               `
               : ''
           }
-          <button
-            type="button"
-            data-speak="${escapeAttr(item.word)}"
-            aria-label="Escuchar pronunciación de ${safeWord}"
-            class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition"
-          >
+          <button type="button" data-speak="${escapeAttr(activeWordToSpeak)}" aria-label="Escuchar pronunciación"
+            class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition">
             ${speakerIconSvg()}
           </button>
         </div>
       </div>
 
-      <p class="mt-3 text-base font-bold text-emerald-600">${safeTranslation}</p>
+      <p class="mt-3 text-base font-bold text-emerald-600">${escapeHtml(item.translation)}</p>
       ${formsHtml}
 
       <div class="mt-4 pt-3.5 border-t border-slate-100">
+        ${
+          item.forms
+            ? `<span class="inline-block mb-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-600">Ejemplo en ${TENSE_LABELS[activeTense]}</span>`
+            : ''
+        }
         <div class="flex items-start justify-between gap-2">
-          <p class="text-sm font-medium text-slate-800 leading-relaxed">"${safeExample}"</p>
-          <button
-            type="button"
-            data-speak="${escapeAttr(item.exampleContext)}"
-            aria-label="Escuchar ejemplo en inglés"
-            class="shrink-0 w-8 h-8 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 flex items-center justify-center transition"
-          >
-            ${speakerIconSvg('w-4 h-4')}
-          </button>
+          <p class="text-sm font-semibold text-slate-800 leading-relaxed">"${escapeHtml(currentExample.en)}"</p>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-speak-slow="${escapeAttr(currentExample.en)}" title="Escuchar ejemplo lento"
+              class="px-2 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-semibold transition">
+              🐢
+            </button>
+            <button type="button" data-speak="${escapeAttr(currentExample.en)}" aria-label="Escuchar ejemplo"
+              class="w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 flex items-center justify-center transition">
+              ${speakerIconSvg('w-4 h-4')}
+            </button>
+          </div>
         </div>
-        <p class="mt-1 text-xs text-slate-500">${safeExampleEs}</p>
+        <p class="mt-1 text-xs text-slate-500">${escapeHtml(currentExample.es)}</p>
       </div>
     </article>
   `;
 }
 
-// --- Pestaña: Repaso de Hoy (SM-2) ---
+// --- ROLEPLAY (4 turnos IA + 4 turnos usuario) ---
+async function handleStartRoleplay() {
+  if (state.roleplay.loading) return;
+  const lessonItems = getCurrentLessonContextItems();
+  const lessonWords = lessonItems.map((it) => it.word);
+
+  state.roleplay = {
+    active: true,
+    loading: true,
+    scenarioTitle: 'Preparando escenario...',
+    userTurnNumber: 0,
+    history: [],
+    suggestedReplyEn: '',
+    isFinished: false,
+    finalScore: null,
+    finalFeedbackEs: '',
+  };
+
+  setButtonLoading(el.startRoleplayBtn, true, 'Iniciando...');
+  renderRoleplay();
+
+  try {
+    const res = await requestRoleplayTurn({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonWords,
+      history: [],
+      userTurnNumber: 0,
+    });
+
+    state.roleplay.scenarioTitle = res.scenarioTitle || 'Conversación diaria';
+    state.roleplay.history.push({
+      role: 'ai',
+      text: res.aiMessageEn,
+      translation: res.aiMessageEs,
+      turnLabel: 'IA · 1/4',
+    });
+    state.roleplay.suggestedReplyEn = res.suggestedReplyEn || '';
+  } catch (error) {
+    showToast(error.message, 'error');
+    state.roleplay.active = false;
+  } finally {
+    state.roleplay.loading = false;
+    setButtonLoading(el.startRoleplayBtn, false, 'Nuevo Roleplay');
+    renderRoleplay();
+  }
+}
+
+async function handleRoleplayReply(e) {
+  e.preventDefault();
+  if (state.roleplay.loading || state.roleplay.isFinished) return;
+
+  const userText = el.roleplayInput.value.trim();
+  if (!userText) return;
+
+  const nextUserTurn = state.roleplay.userTurnNumber + 1;
+  state.roleplay.userTurnNumber = nextUserTurn;
+  state.roleplay.history.push({
+    role: 'user',
+    text: userText,
+    turnLabel: `Tú · ${nextUserTurn}/4`,
+  });
+  el.roleplayInput.value = '';
+  state.roleplay.loading = true;
+  setButtonLoading(el.roleplaySendBtn, true, '...');
+  renderRoleplay();
+
+  try {
+    const lessonWords = getCurrentLessonContextItems().map((it) => it.word);
+    const res = await requestRoleplayTurn({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonWords,
+      history: state.roleplay.history.map((m) => ({ role: m.role, text: m.text })),
+      userTurnNumber: nextUserTurn,
+    });
+
+    if (res.isFinished || nextUserTurn >= 4) {
+      state.roleplay.isFinished = true;
+      state.roleplay.finalScore = res.finalScore ?? 90;
+      state.roleplay.finalFeedbackEs = res.finalFeedbackEs || res.aiMessageEs || '¡Excelente práctica!';
+      if (res.aiMessageEn) {
+        state.roleplay.history.push({
+          role: 'ai',
+          text: res.aiMessageEn,
+          translation: res.aiMessageEs,
+          correction: res.correctionEs,
+          turnLabel: 'IA · Cierre',
+        });
+      }
+    } else {
+      state.roleplay.history.push({
+        role: 'ai',
+        text: res.aiMessageEn,
+        translation: res.aiMessageEs,
+        correction: res.correctionEs,
+        turnLabel: `IA · ${nextUserTurn + 1}/4`,
+      });
+      state.roleplay.suggestedReplyEn = res.suggestedReplyEn || '';
+    }
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    state.roleplay.loading = false;
+    setButtonLoading(el.roleplaySendBtn, false, 'Enviar');
+    renderRoleplay();
+  }
+}
+
+function renderRoleplay() {
+  const rp = state.roleplay;
+  if (!rp.active) return;
+
+  el.roleplayScenarioSubtitle.textContent = rp.scenarioTitle || 'Conversación de práctica';
+  el.roleplayTurnBadge.textContent = `Tus turnos: ${rp.userTurnNumber} / 4`;
+  el.roleplayTurnBadge.classList.remove('hidden');
+
+  const bubblesHtml = rp.history
+    .map((m) => {
+      if (m.role === 'ai') {
+        return `
+          <div class="flex flex-col items-start gap-1 max-w-[90%]">
+            <span class="text-[11px] font-bold text-indigo-600 px-1">${escapeHtml(m.turnLabel || 'IA')}</span>
+            <div class="rounded-2xl rounded-tl-sm bg-indigo-50 border border-indigo-100 p-3.5 space-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-sm font-semibold text-slate-900">${escapeHtml(m.text)}</p>
+                <button type="button" data-speak="${escapeAttr(m.text)}" class="shrink-0 w-8 h-8 rounded-lg bg-white border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                  ${speakerIconSvg('w-4 h-4')}
+                </button>
+              </div>
+              ${m.translation ? `<p class="text-xs text-slate-500">${escapeHtml(m.translation)}</p>` : ''}
+              ${m.correction ? `<p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1">💡 ${escapeHtml(m.correction)}</p>` : ''}
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="flex flex-col items-end gap-1 ml-auto max-w-[88%]">
+          <span class="text-[11px] font-bold text-slate-500 px-1">${escapeHtml(m.turnLabel || 'Tú')}</span>
+          <div class="rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-sm font-medium">
+            ${escapeHtml(m.text)}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const loadingHtml = rp.loading
+    ? `<p class="text-xs font-semibold text-indigo-600 animate-pulse">La IA está respondiendo...</p>`
+    : '';
+
+  const finishHtml = rp.isFinished
+    ? `
+      <div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 mt-4">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-emerald-800">🎉 ¡Roleplay completado (4/4)!</h4>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-600 text-white">${rp.finalScore}/100</span>
+        </div>
+        <p class="text-xs text-emerald-900 leading-relaxed">${escapeHtml(rp.finalFeedbackEs)}</p>
+      </div>
+    `
+    : '';
+
+  el.roleplayChatBox.innerHTML = bubblesHtml + loadingHtml + finishHtml;
+
+  if (rp.isFinished) {
+    el.roleplayForm.classList.add('hidden');
+  } else {
+    el.roleplayForm.classList.remove('hidden');
+    if (rp.suggestedReplyEn) {
+      el.roleplayHintBox.innerHTML = `<strong>Sugerencia si necesitas ayuda:</strong> "${escapeHtml(rp.suggestedReplyEn)}"`;
+      el.roleplayHintBox.classList.remove('hidden');
+    } else {
+      el.roleplayHintBox.classList.add('hidden');
+    }
+  }
+}
+
+// --- EXÁMENES ---
+async function handleStartExam() {
+  if (state.exam.loading) return;
+  const lessonItems = getCurrentLessonContextItems();
+  if (lessonItems.length === 0) {
+    showToast('Genera primero al menos una lección para crear tu examen.', 'info');
+    switchTab('lessons');
+    return;
+  }
+
+  state.exam = { loading: true, title: '', questions: [], answers: {}, submitted: false };
+  setButtonLoading(el.startExamBtn, true, 'Creando examen...');
+  el.examContainer.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-indigo-600 animate-pulse">Preparando 5 preguntas personalizadas...</div>`;
+
+  try {
+    const exam = await requestLessonExam({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonItems: lessonItems.map((it) => ({
+        word: it.word,
+        forms: it.forms || null,
+        translation: it.translation,
+      })),
+    });
+
+    state.exam.title = exam.examTitle || 'Examen de la lección';
+    state.exam.questions = exam.questions || [];
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    state.exam.loading = false;
+    setButtonLoading(el.startExamBtn, false, 'Nuevo Examen');
+    renderExam();
+  }
+}
+
+function renderExam() {
+  const ex = state.exam;
+  if (!ex.questions.length) return;
+
+  let scoreHtml = '';
+  if (ex.submitted) {
+    const correctCount = ex.questions.reduce(
+      (acc, q, idx) => acc + (ex.answers[idx] === q.correctIndex ? 1 : 0),
+      0
+    );
+    const pct = Math.round((correctCount / ex.questions.length) * 100);
+    scoreHtml = `
+      <div class="vocab-card rounded-2xl p-5 bg-indigo-50 border-indigo-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-indigo-900">Resultado: ${correctCount} de ${ex.questions.length}</h3>
+          <p class="text-xs text-indigo-700">${pct >= 80 ? '¡Excelente dominio de esta lección!' : 'Revisa las explicaciones abajo y repasa las tarjetas.'}</p>
+        </div>
+        <span class="text-2xl font-extrabold text-indigo-600">${pct}%</span>
+      </div>
+    `;
+  }
+
+  const questionsHtml = ex.questions
+    .map((q, qIdx) => {
+      const chosen = ex.answers[qIdx];
+      return `
+        <div class="vocab-card rounded-2xl p-5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <p class="text-sm font-bold text-slate-900">${qIdx + 1}. ${escapeHtml(q.questionEs)}</p>
+            ${
+              q.audioText
+                ? `<button type="button" data-speak="${escapeAttr(q.audioText)}" class="shrink-0 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold">🔊 Escuchar</button>`
+                : ''
+            }
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${(q.options || [])
+              .map((opt, oIdx) => {
+                let cls = 'bg-slate-50 hover:bg-indigo-50 border-slate-200 text-slate-800';
+                if (ex.submitted) {
+                  if (oIdx === q.correctIndex) cls = 'bg-emerald-50 border-emerald-400 text-emerald-800 font-bold';
+                  else if (chosen === oIdx) cls = 'bg-rose-50 border-rose-400 text-rose-800';
+                } else if (chosen === oIdx) {
+                  cls = 'bg-indigo-600 border-indigo-600 text-white font-semibold';
+                }
+                return `
+                  <button type="button" data-exam-q="${qIdx}" data-exam-opt="${oIdx}" ${ex.submitted ? 'disabled' : ''}
+                    class="text-left px-3.5 py-2.5 rounded-xl border text-sm transition ${cls}">
+                    ${escapeHtml(opt)}
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+          ${
+            ex.submitted
+              ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200">💡 ${escapeHtml(q.explanationEs)}</p>`
+              : ''
+          }
+        </div>
+      `;
+    })
+    .join('');
+
+  const submitBtnHtml = !ex.submitted
+    ? `<button id="submit-exam-btn" type="button" class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm">Calificar Examen</button>`
+    : '';
+
+  el.examContainer.innerHTML = scoreHtml + questionsHtml + submitBtnHtml;
+
+  el.examContainer.querySelectorAll('[data-exam-q]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.exam.answers[Number(btn.dataset.examQ)] = Number(btn.dataset.examOpt);
+      renderExam();
+    });
+  });
+
+  document.getElementById('submit-exam-btn')?.addEventListener('click', () => {
+    if (Object.keys(state.exam.answers).length < state.exam.questions.length) {
+      showToast('Responde todas las preguntas antes de calificar.', 'info');
+      return;
+    }
+    state.exam.submitted = true;
+    renderExam();
+  });
+}
+
+// --- ¿CÓMO SE DICE? ---
+async function handleHowToSaySubmit(e) {
+  e.preventDefault();
+  const queryEs = el.howToSayInput.value.trim();
+  if (!queryEs) return;
+
+  setButtonLoading(el.howToSaySubmitBtn, true, 'Buscando forma natural...');
+  try {
+    const answer = await requestHowToSay({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      queryEs,
+    });
+
+    state.howToSayHistory.unshift({
+      id: String(Date.now()),
+      queryEs,
+      answer,
+      saved: false,
+    });
+    el.howToSayInput.value = '';
+    renderHowToSay();
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    setButtonLoading(el.howToSaySubmitBtn, false, 'Preguntar cómo se dice');
+  }
+}
+
+function renderHowToSay() {
+  el.howToSayResults.innerHTML = state.howToSayHistory
+    .map((entry, idx) => {
+      const a = entry.answer;
+      return `
+        <article class="vocab-card rounded-2xl p-5 space-y-3">
+          <p class="text-xs font-semibold text-slate-400">Preguntaste: "${escapeHtml(entry.queryEs)}"</p>
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Forma más natural
+              </span>
+              <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(a.naturalEn)}</h3>
+              ${a.phonetic ? `<p class="text-xs font-mono text-indigo-600 mt-0.5">${escapeHtml(a.phonetic)}</p>` : ''}
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" data-speak-slow="${escapeAttr(a.naturalEn)}" class="px-2.5 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-700">🐢</button>
+              <button type="button" data-speak="${escapeAttr(a.naturalEn)}" class="w-10 h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                ${speakerIconSvg()}
+              </button>
+            </div>
+          </div>
+
+          <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(a.explanationEs)}</p>
+
+          ${
+            a.alternativeEn
+              ? `
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+                  <div>
+                    <span class="block text-[11px] font-semibold text-slate-500">${escapeHtml(a.alternativeNoteEs || 'Alternativa')}</span>
+                    <span class="text-sm font-bold text-slate-800">${escapeHtml(a.alternativeEn)}</span>
+                  </div>
+                  <button type="button" data-speak="${escapeAttr(a.alternativeEn)}" class="w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center shrink-0">
+                    ${speakerIconSvg('w-4 h-4')}
+                  </button>
+                </div>
+              `
+              : ''
+          }
+
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+            <p class="text-xs text-slate-500">"${escapeHtml(a.exampleDialogueEn)}" — ${escapeHtml(a.exampleDialogueEs)}</p>
+            <button type="button" data-save-hts="${idx}" ${entry.saved ? 'disabled' : ''}
+              class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                entry.saved
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }">
+              ${entry.saved ? 'Guardada ✓' : '+ Guardar en SM-2'}
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  el.howToSayResults.querySelectorAll('[data-save-hts]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.saveHts);
+      const entry = state.howToSayHistory[idx];
+      if (!entry || entry.saved) return;
+
+      try {
+        await saveGeneratedSentences(state.user.uid, [
+          {
+            english: entry.answer.naturalEn,
+            spanish: entry.queryEs,
+            phonetic: entry.answer.phonetic,
+            situation: '¿Cómo se dice?',
+            exampleContext: entry.answer.exampleDialogueEn || entry.answer.naturalEn,
+            exampleTranslation: entry.answer.exampleDialogueEs || entry.answer.explanationEs,
+          },
+        ]);
+        entry.saved = true;
+        const [allWords, dueWords] = await Promise.all([
+          getAllVocabulary(state.user.uid),
+          getDueVocabulary(state.user.uid),
+        ]);
+        state.allWords = allWords;
+        state.dueWords = dueWords;
+        renderStats();
+        renderReviewSection();
+        renderLibrary();
+        renderHowToSay();
+        showToast('Frase guardada en tu biblioteca para repaso SM-2.', 'success');
+      } catch (error) {
+        showToast(error.message, 'error');
+      }
+    });
+  });
+}
+
+// --- REPASO SM-2 (con soporte interactivo de 3 tiempos!) ---
 function renderReviewSection() {
   if (state.dueWords.length === 0) {
     el.reviewContainer.innerHTML = `
@@ -917,37 +1301,45 @@ function renderReviewSection() {
         </div>
         <h3 class="text-lg font-bold text-slate-900">¡Repaso al día!</h3>
         <p class="mt-2 text-sm text-slate-500">
-          No tienes tarjetas pendientes para hoy. Genera nuevas palabras en
-          <strong class="text-indigo-600">Inicio</strong> o vuelve mañana.
+          No tienes tarjetas pendientes para hoy. Ve a <strong class="text-indigo-600">Lecciones</strong> o vuelve mañana.
         </p>
       </div>
     `;
     return;
   }
 
-  if (state.reviewIndex >= state.dueWords.length) {
-    state.reviewIndex = 0;
-  }
+  if (state.reviewIndex >= state.dueWords.length) state.reviewIndex = 0;
 
   const card = state.dueWords[state.reviewIndex];
   const meta = TYPE_META[card.type] || TYPE_META.noun;
   const previews = previewSm2Intervals(card.sm2);
-  const progressText = `Tarjeta ${state.reviewIndex + 1} de ${state.dueWords.length}`;
+  const activeTense = state.selectedTenses[card.id] || 'base';
+  const tenses = parseTenseExamples(card);
+  const currentExample = card.forms ? tenses[activeTense] || tenses.base : tenses.base;
+  const activeWord = card.forms ? card.forms[activeTense] || card.word : card.word;
 
   const formsHtml = card.forms
     ? `
-      <div class="grid grid-cols-3 gap-2 mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
-        <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Base</span>
-          <span class="text-sm font-bold text-slate-800">${escapeHtml(card.forms.base || '-')}</span>
-        </div>
-        <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Past</span>
-          <span class="text-sm font-bold text-amber-600">${escapeHtml(card.forms.past || '-')}</span>
-        </div>
-        <div>
-          <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Participle</span>
-          <span class="text-sm font-bold text-indigo-600">${escapeHtml(card.forms.participle || '-')}</span>
+      <div class="mt-4">
+        <p class="text-[11px] font-medium text-slate-400 text-center mb-1.5">Toca un tiempo para escuchar y cambiar el ejemplo:</p>
+        <div class="grid grid-cols-3 gap-2">
+          ${['base', 'past', 'participle']
+            .map((tKey) => {
+              const isSel = activeTense === tKey;
+              const val = card.forms[tKey] || '-';
+              return `
+                <button type="button" data-select-tense="${tKey}" data-word-id="${escapeAttr(card.id)}" data-form-word="${escapeAttr(val)}"
+                  class="p-2.5 rounded-xl border text-center transition ${
+                    isSel
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200'
+                  }">
+                  <span class="block text-[10px] uppercase font-semibold ${isSel ? 'text-indigo-100' : 'text-slate-400'}">${tKey}</span>
+                  <span class="block text-sm font-bold mt-0.5">🔊 ${escapeHtml(val)}</span>
+                </button>
+              `;
+            })
+            .join('')}
         </div>
       </div>
     `
@@ -955,7 +1347,7 @@ function renderReviewSection() {
 
   el.reviewContainer.innerHTML = `
     <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-3 px-1">
-      <span>${progressText}</span>
+      <span>Tarjeta ${state.reviewIndex + 1} de ${state.dueWords.length}</span>
       <span>Repeticiones: ${card.sm2?.repetition ?? 0} · EF: ${card.sm2?.efactor ?? 2.5}</span>
     </div>
 
@@ -965,41 +1357,23 @@ function renderReviewSection() {
           ${meta.label}
         </span>
         <div class="flex items-center gap-2">
-          <button
-            type="button"
-            data-speak-slow="${escapeAttr(card.word)}"
-            title="Escuchar más lento"
-            class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition"
-          >
+          <button type="button" data-speak-slow="${escapeAttr(activeWord)}" class="px-2.5 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold transition">
             🐢 Lento
           </button>
-          <button
-            type="button"
-            data-speak="${escapeAttr(card.word)}"
-            aria-label="Escuchar pronunciación"
-            class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition"
-          >
+          <button type="button" data-speak="${escapeAttr(activeWord)}" class="w-11 h-11 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition">
             ${speakerIconSvg()}
           </button>
         </div>
       </div>
 
       <div class="my-7 text-center">
-        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">${escapeHtml(card.word)}</h2>
+        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">${escapeHtml(activeWord)}</h2>
         ${card.phonetic ? `<p class="mt-2 text-base font-mono text-indigo-600">${escapeHtml(card.phonetic)}</p>` : ''}
       </div>
 
       ${
         !state.reviewRevealed
-          ? `
-            <button
-              id="reveal-answer-btn"
-              type="button"
-              class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm"
-            >
-              Mostrar respuesta
-            </button>
-          `
+          ? `<button id="reveal-answer-btn" type="button" class="btn-brand w-full py-3.5 rounded-xl font-semibold text-sm">Mostrar respuesta</button>`
           : `
             <div class="border-t border-slate-100 pt-5 space-y-4">
               <div class="text-center">
@@ -1007,18 +1381,14 @@ function renderReviewSection() {
               </div>
               ${formsHtml}
               <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+                ${card.forms ? `<span class="block text-[11px] font-bold uppercase text-indigo-600 mb-1">Ejemplo en ${TENSE_LABELS[activeTense]}</span>` : ''}
                 <div class="flex items-start justify-between gap-2">
-                  <p class="text-sm font-medium text-slate-800 leading-relaxed">"${escapeHtml(card.exampleContext)}"</p>
-                  <button
-                    type="button"
-                    data-speak="${escapeAttr(card.exampleContext)}"
-                    aria-label="Escuchar oración de ejemplo"
-                    class="shrink-0 w-8 h-8 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-slate-600 hover:text-indigo-600 flex items-center justify-center transition"
-                  >
+                  <p class="text-sm font-medium text-slate-800 leading-relaxed">"${escapeHtml(currentExample.en)}"</p>
+                  <button type="button" data-speak="${escapeAttr(currentExample.en)}" class="shrink-0 w-8 h-8 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-indigo-600 flex items-center justify-center">
                     ${speakerIconSvg('w-4 h-4')}
                   </button>
                 </div>
-                <p class="mt-1.5 text-xs text-slate-500">${escapeHtml(card.exampleTranslation)}</p>
+                <p class="mt-1.5 text-xs text-slate-500">${escapeHtml(currentExample.es)}</p>
               </div>
 
               <div class="pt-2">
@@ -1048,13 +1418,10 @@ function renderReviewSection() {
     </div>
   `;
 
-  const revealBtn = document.getElementById('reveal-answer-btn');
-  if (revealBtn) {
-    revealBtn.addEventListener('click', () => {
-      state.reviewRevealed = true;
-      renderReviewSection();
-    });
-  }
+  document.getElementById('reveal-answer-btn')?.addEventListener('click', () => {
+    state.reviewRevealed = true;
+    renderReviewSection();
+  });
 
   el.reviewContainer.querySelectorAll('[data-rate]').forEach((btn) => {
     btn.addEventListener('click', () => handleRateCard(card, Number(btn.dataset.rate)));
@@ -1065,34 +1432,29 @@ async function handleRateCard(card, quality) {
   try {
     const nextSm2 = calculateSm2(card.sm2, quality);
     await updateWordSm2(state.user.uid, card.id, nextSm2);
-
-    // Actualizar estado local sin necesidad de recargar todo Firestore
     state.dueWords = state.dueWords.filter((w) => w.id !== card.id);
     state.allWords = state.allWords.map((w) => (w.id === card.id ? { ...w, sm2: nextSm2 } : w));
     state.reviewRevealed = false;
     state.reviewIndex = 0;
-
     renderStats();
     renderReviewSection();
     renderLibrary();
-
     showToast(`Próximo repaso de "${card.word}": ${nextSm2.nextReviewDate}`, 'success');
   } catch (error) {
-    console.error(error);
-    showToast(`No se pudo guardar el repaso: ${error.message}`, 'error');
+    showToast(`Error guardando repaso: ${error.message}`, 'error');
   }
 }
 
-// --- Pestaña: Biblioteca ---
+// --- BIBLIOTECA ---
 function renderLibrary() {
   const filtered = state.allWords.filter((item) => {
     const matchesType = state.libraryFilter === 'all' || item.type === state.libraryFilter;
-    const query = state.librarySearch;
+    const q = state.librarySearch;
     const matchesQuery =
-      !query ||
-      item.word.toLowerCase().includes(query) ||
-      (item.translation || '').toLowerCase().includes(query) ||
-      (item.exampleContext || '').toLowerCase().includes(query);
+      !q ||
+      item.word.toLowerCase().includes(q) ||
+      (item.translation || '').toLowerCase().includes(q) ||
+      (item.exampleContext || '').toLowerCase().includes(q);
     return matchesType && matchesQuery;
   });
 
@@ -1108,15 +1470,14 @@ function renderLibrary() {
   el.libraryList.innerHTML = filtered
     .map((item) => {
       const meta = TYPE_META[item.type] || TYPE_META.noun;
+      const tenses = parseTenseExamples(item);
       return `
         <div class="vocab-card rounded-2xl p-4">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <h4 class="text-lg font-bold text-slate-900">${escapeHtml(item.word)}</h4>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">
-                  ${meta.label}
-                </span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">${meta.label}</span>
               </div>
               <p class="text-sm font-semibold text-emerald-600 mt-0.5">${escapeHtml(item.translation)}</p>
               ${
@@ -1124,28 +1485,16 @@ function renderLibrary() {
                   ? `<p class="text-xs text-slate-600 mt-1 font-mono">${escapeHtml(item.forms.base)} → ${escapeHtml(item.forms.past)} → ${escapeHtml(item.forms.participle)}</p>`
                   : ''
               }
-              <p class="text-xs text-slate-500 mt-1.5">"${escapeHtml(item.exampleContext)}"</p>
+              <p class="text-xs text-slate-500 mt-1.5">"${escapeHtml(tenses.base.en)}"</p>
               <p class="text-[11px] text-slate-400 mt-2">
-                Próximo repaso: <span class="text-slate-700 font-medium">${escapeHtml(item.sm2?.nextReviewDate || '-')}</span>
-                · Intervalo: ${item.sm2?.interval ?? 0}d
+                Próximo repaso: <span class="text-slate-700 font-medium">${escapeHtml(item.sm2?.nextReviewDate || '-')}</span> · Intervalo: ${item.sm2?.interval ?? 0}d
               </p>
             </div>
             <div class="flex flex-col gap-2 shrink-0">
-              <button
-                type="button"
-                data-speak="${escapeAttr(item.word)}"
-                aria-label="Escuchar ${escapeHtml(item.word)}"
-                class="w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center transition"
-              >
+              <button type="button" data-speak="${escapeAttr(item.word)}" class="w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 flex items-center justify-center">
                 ${speakerIconSvg('w-4 h-4')}
               </button>
-              <button
-                type="button"
-                data-delete-word="${escapeAttr(item.id)}"
-                aria-label="Eliminar ${escapeHtml(item.word)}"
-                class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-400 hover:text-rose-600 flex items-center justify-center transition text-xs"
-                title="Eliminar palabra"
-              >
+              <button type="button" data-delete-word="${escapeAttr(item.id)}" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-400 hover:text-rose-600 flex items-center justify-center text-xs" title="Eliminar">
                 ✕
               </button>
             </div>
@@ -1159,8 +1508,7 @@ function renderLibrary() {
     btn.addEventListener('click', async () => {
       const wordId = btn.dataset.deleteWord;
       const target = state.allWords.find((w) => w.id === wordId);
-      if (!confirm(`¿Eliminar "${target?.word || wordId}" de tu vocabulario?`)) return;
-
+      if (!confirm(`¿Eliminar "${target?.word || wordId}" de tu biblioteca?`)) return;
       try {
         await deleteVocabularyWord(state.user.uid, wordId);
         state.allWords = state.allWords.filter((w) => w.id !== wordId);
@@ -1168,18 +1516,18 @@ function renderLibrary() {
         state.todayGenerated = state.todayGenerated.filter((w) => w.id !== wordId);
         state.todaySentences = state.todaySentences.filter((w) => w.id !== wordId);
         renderStats();
-        renderTodaySection();
+        renderLessonsSection();
         renderReviewSection();
         renderLibrary();
-        showToast('Palabra eliminada.', 'info');
+        showToast('Eliminada.', 'info');
       } catch (error) {
-        showToast(`Error al eliminar: ${error.message}`, 'error');
+        showToast(error.message, 'error');
       }
     });
   });
 }
 
-// --- Pestaña: Perfil ---
+// --- PERFIL ---
 function populateProfileForm() {
   const p = state.profile || DEFAULT_PROFILE;
   el.profileName.value = p.name || '';
@@ -1194,7 +1542,6 @@ function populateProfileForm() {
 async function handleSaveProfile(e) {
   e.preventDefault();
   setButtonLoading(el.saveProfileBtn, true, 'Guardando...');
-
   const professions = el.profileProfessions.value
     .split(',')
     .map((s) => s.trim())
@@ -1207,7 +1554,7 @@ async function handleSaveProfile(e) {
   }
 
   try {
-    const saved = await saveUserProfile(state.user.uid, {
+    state.profile = await saveUserProfile(state.user.uid, {
       name: el.profileName.value.trim(),
       englishLevel: el.profileLevel.value,
       professions,
@@ -1218,49 +1565,40 @@ async function handleSaveProfile(e) {
         nouns: Number(el.goalNouns.value),
       },
     });
-
-    state.profile = saved;
     renderHeader();
-    renderTodaySection();
+    renderStats();
+    renderLessonsSection();
     showToast('Perfil guardado correctamente.', 'success');
   } catch (error) {
-    console.error(error);
-    showToast(`Error al guardar perfil: ${error.message}`, 'error');
+    showToast(error.message, 'error');
   } finally {
     setButtonLoading(el.saveProfileBtn, false, 'Guardar perfil');
   }
 }
 
-// --- Web Speech API (Selección inteligente de voz natural en-US + velocidad pausada) ---
+// --- WEB SPEECH API (Voz natural en-US + pausada) ---
 let cachedVoices = [];
 
 function scoreEnglishVoice(voice) {
   let score = 0;
   const name = voice.name || '';
   const lang = voice.lang || '';
-
   if (lang === 'en-US') score += 40;
   else if (lang.startsWith('en-')) score += 20;
   else return -1;
 
-  // Priorizar fuertemente voces neuronales / naturales (Edge Online, Google, Apple Enhanced)
   if (/natural|neural|online/i.test(name)) score += 60;
   if (/ava|andrew|aria|jenny|emma|brian|guy|samantha|siri|enhanced|premium/i.test(name)) score += 35;
   if (/google us english/i.test(name)) score += 50;
   if (/google/i.test(name)) score += 25;
-
-  // Penalizar voces antiguas robóticas de escritorio
   if (/desktop|david|zira|mark|espeak/i.test(name)) score -= 35;
-
   return score;
 }
 
 function getRankedEnglishVoices() {
   if (!('speechSynthesis' in window)) return [];
   const all = window.speechSynthesis.getVoices();
-  if (all.length > 0) {
-    cachedVoices = all;
-  }
+  if (all.length > 0) cachedVoices = all;
   return cachedVoices
     .filter((v) => v.lang && v.lang.toLowerCase().startsWith('en'))
     .sort((a, b) => scoreEnglishVoice(b) - scoreEnglishVoice(a));
@@ -1270,36 +1608,31 @@ function populateVoiceSelector() {
   if (!el.voiceSelect) return;
   const englishVoices = getRankedEnglishVoices();
   const current = state.preferredVoiceName;
-
   el.voiceSelect.innerHTML =
     '<option value="">Automática (más natural)</option>' +
     englishVoices
-      .map((v) => {
-        const selected = v.name === current ? 'selected' : '';
-        return `<option value="${escapeAttr(v.name)}" ${selected}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`;
-      })
+      .map(
+        (v) =>
+          `<option value="${escapeAttr(v.name)}" ${v.name === current ? 'selected' : ''}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`
+      )
       .join('');
 }
 
 function initSpeechVoices() {
   if (!('speechSynthesis' in window)) return;
   populateVoiceSelector();
-  window.speechSynthesis.onvoiceschanged = () => {
-    populateVoiceSelector();
-  };
+  window.speechSynthesis.onvoiceschanged = () => populateVoiceSelector();
 }
 
 function speakEnglish(text, buttonEl, overrideRate = null) {
   if (!('speechSynthesis' in window)) {
-    showToast('Tu navegador no soporta síntesis de voz (Web Speech API).', 'error');
+    showToast('Tu navegador no soporta síntesis de voz.', 'error');
     return;
   }
-
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = 'en-US';
   utterance.rate = overrideRate ?? state.preferredVoiceRate ?? 0.82;
-  utterance.pitch = 1.0;
 
   const englishVoices = getRankedEnglishVoices();
   const selectedVoice =
@@ -1317,12 +1650,12 @@ function speakEnglish(text, buttonEl, overrideRate = null) {
     utterance.onend = () => buttonEl.classList.remove('speaking');
     utterance.onerror = () => buttonEl.classList.remove('speaking');
   }
-
   window.speechSynthesis.speak(utterance);
 }
 
-// --- Utilidades de UI ---
+// --- Utilidades ---
 function setButtonLoading(button, isLoading, label) {
+  if (!button) return;
   button.disabled = isLoading;
   button.textContent = label;
   button.classList.toggle('opacity-70', isLoading);
@@ -1335,17 +1668,12 @@ function showToast(message, type = 'info') {
     error: 'bg-rose-600 border-rose-500 text-white',
     info: 'bg-slate-900 border-slate-700 text-white',
   };
-
   const toast = document.createElement('div');
-  toast.className = `toast-enter fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[calc(100%-2rem)] px-4 py-3 rounded-xl border shadow-xl text-sm ${styles[type] || styles.info}`;
+  toast.className = `toast-enter fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[calc(100%-2rem)] px-4 py-3 rounded-xl border shadow-xl text-sm ${styles[type] || styles.info}`;
   toast.textContent = message;
-
   el.toastContainer.innerHTML = '';
   el.toastContainer.appendChild(toast);
-
-  setTimeout(() => {
-    toast.remove();
-  }, 4200);
+  setTimeout(() => toast.remove(), 4200);
 }
 
 function speakerIconSvg(sizeClass = 'w-5 h-5') {
