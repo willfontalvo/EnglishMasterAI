@@ -25,11 +25,32 @@ import {
   requestGradeMonologue,
   requestHowToSay,
   requestLessonExam,
+  requestLookupWord,
   requestMediaRecommendations,
   requestMonologuePrompt,
+  requestReadingStory,
   requestRoleplayTurn,
 } from './api.js';
+import {
+  lookupWordLocal,
+  registerDictionaryEntries,
+  wrapEnglishWords,
+} from './dictionary.js';
 import { calculateAnkiSm2, getLocalDateString, previewSm2Intervals } from './sm2.js';
+
+const AVAILABLE_GENRES = [
+  'Ciencia Ficción',
+  'Aventura',
+  'Misterio / Suspenso',
+  'Tecnología',
+  'Comedia',
+  'Fantasía',
+  'Acción',
+  'Drama',
+  'Historia real',
+  'Vida cotidiana',
+  'Romance',
+];
 
 const TYPE_META = {
   irregular_verb: {
@@ -110,10 +131,21 @@ const state = {
   },
   // ¿Cómo se dice? history
   howToSayHistory: [],
-  // Música y TV (Inmersión)
-  mediaRecommendations: null,
-  seenMediaTitles: [],
-  isLoadingMedia: false,
+  // Música y TV (Inmersión: canción + serie bloqueada hasta terminar)
+  todaySong: null,
+  activeSeries: null,
+  completedSeries: [],
+  seenSongTitles: [],
+  isLoadingSong: false,
+  isLoadingSeries: false,
+  // Lectura corta
+  reading: {
+    loading: false,
+    data: null,
+  },
+  // Géneros favoritos (Configuración)
+  favoriteGenres: ['Aventura', 'Ciencia Ficción', 'Misterio / Suspenso'],
+  customGenresText: '',
 };
 
 const el = {
@@ -150,6 +182,7 @@ const el = {
   tabPanels: {
     dashboard: document.getElementById('tab-dashboard'),
     lessons: document.getElementById('tab-lessons'),
+    reading: document.getElementById('tab-reading'),
     roleplay: document.getElementById('tab-roleplay'),
     exams: document.getElementById('tab-exams'),
     howtosay: document.getElementById('tab-howtosay'),
@@ -199,8 +232,20 @@ const el = {
   howToSayResults: document.getElementById('howtosay-results'),
 
   // Música y TV
-  refreshMediaBtn: document.getElementById('refresh-media-btn'),
+  refreshSongBtn: document.getElementById('refresh-song-btn'),
+  recommendSeriesBtn: document.getElementById('recommend-series-btn'),
   mediaContainer: document.getElementById('media-container'),
+
+  // Lectura
+  generateReadingBtn: document.getElementById('generate-reading-btn'),
+  readingContainer: document.getElementById('reading-container'),
+
+  // Géneros favoritos (Configuración)
+  genresChipsContainer: document.getElementById('genres-chips-container'),
+  customGenresInput: document.getElementById('custom-genres-input'),
+
+  // Diccionario flotante
+  dictTooltip: document.getElementById('dict-tooltip'),
 
   // Monólogo
   newMonologueBtn: document.getElementById('new-monologue-btn'),
@@ -360,7 +405,20 @@ function bindEvents() {
   el.howToSayForm.addEventListener('submit', handleHowToSaySubmit);
 
   // Música y TV
-  el.refreshMediaBtn?.addEventListener('click', handleRefreshMedia);
+  el.refreshSongBtn?.addEventListener('click', handleRefreshSong);
+  el.recommendSeriesBtn?.addEventListener('click', handleRecommendSeries);
+
+  // Lectura
+  el.generateReadingBtn?.addEventListener('click', handleGenerateReading);
+
+  // Géneros personalizados
+  el.customGenresInput?.addEventListener('input', () => {
+    state.customGenresText = el.customGenresInput.value;
+    saveFavoriteGenres();
+  });
+
+  // Inicializar diccionario flotante global
+  initDictionaryTooltip();
 
   // Monólogo
   el.newMonologueBtn?.addEventListener('click', handleNewMonologuePrompt);
@@ -426,8 +484,19 @@ function bindEvents() {
     speakEnglish('Hello! Yesterday I checked the engine and today I am learning new sentences.', el.testVoiceBtn);
   });
 
-  // Delegación global: Audio + Selector interactivo de tiempos verbales (Base / Past / Participle)
+  // Delegación global: Audio + Descubrir traducción + Selector interactivo de tiempos verbales
   document.addEventListener('click', (e) => {
+    const revealTransBtn = e.target.closest('[data-toggle-translation]');
+    if (revealTransBtn) {
+      const targetId = revealTransBtn.dataset.toggleTranslation;
+      const targetEl = document.getElementById(targetId);
+      if (targetEl) {
+        const isHidden = targetEl.classList.toggle('hidden');
+        revealTransBtn.textContent = isHidden ? '👁️ Descubrir traducción' : '🙈 Ocultar traducción';
+      }
+      return;
+    }
+
     const tenseBtn = e.target.closest('[data-select-tense]');
     if (tenseBtn) {
       const wordId = tenseBtn.dataset.wordId;
@@ -488,13 +557,16 @@ async function loadUserData() {
     state.reviewIndex = 0;
     state.reviewRevealed = false;
 
-    // Reconstruir automáticamente la lección generada HOY desde Firestore + restaurar progreso Anki y Música/TV
+    // Reconstruir automáticamente la lección de HOY, géneros, Música/TV y nutrir diccionario local
     restoreTodayLessonFromAllWords();
-    restoreTodayMedia();
+    restoreFavoriteGenres();
+    restoreMediaState();
+    syncUserVocabularyToDictionary();
 
     renderHeader();
     renderStats();
     populateProfileForm();
+    renderGenresChips();
     renderLessonsSection();
     renderMediaSection();
     renderReviewSection();
@@ -842,9 +914,10 @@ async function handleGenerateLesson() {
       sentenceCount: 5,
     });
 
-    if (mediaRecommendations) {
-      state.mediaRecommendations = mediaRecommendations;
-      saveTodayMedia(mediaRecommendations);
+    if (mediaRecommendations?.song) {
+      state.todaySong = mediaRecommendations.song;
+      if (mediaRecommendations.song.title) state.seenSongTitles.push(mediaRecommendations.song.title);
+      saveMediaState();
       renderMediaSection();
     }
 
@@ -998,7 +1071,7 @@ function renderVocabCardHtml(item, showSlowButton = false) {
             : ''
         }
         <div class="flex items-start justify-between gap-2">
-          <p class="text-sm font-semibold text-slate-800 leading-relaxed">"${escapeHtml(currentExample.en)}"</p>
+          <p class="text-sm font-semibold text-slate-800 leading-relaxed">"${wrapEnglishWords(currentExample.en)}"</p>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" data-speak-slow="${escapeAttr(currentExample.en)}" title="Escuchar ejemplo lento"
               class="px-2 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-semibold transition">
@@ -1010,7 +1083,13 @@ function renderVocabCardHtml(item, showSlowButton = false) {
             </button>
           </div>
         </div>
-        <p class="mt-1 text-xs text-slate-500">${escapeHtml(currentExample.es)}</p>
+        <div class="mt-2">
+          <button type="button" data-toggle-translation="ex-es-${escapeAttr(wordId)}-${activeTense}"
+            class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700">
+            👁️ Descubrir traducción
+          </button>
+          <p id="ex-es-${escapeAttr(wordId)}-${activeTense}" class="hidden mt-1 text-xs text-slate-500">${escapeHtml(currentExample.es)}</p>
+        </div>
       </div>
     </article>
   `;
@@ -1134,19 +1213,24 @@ function renderRoleplay() {
   el.roleplayTurnBadge.classList.remove('hidden');
 
   const bubblesHtml = rp.history
-    .map((m) => {
+    .map((m, idx) => {
       if (m.role === 'ai') {
+        const transId = `rp-trans-${idx}`;
         return `
           <div class="flex flex-col items-start gap-1 max-w-[90%]">
             <span class="text-[11px] font-bold text-indigo-600 px-1">${escapeHtml(m.turnLabel || 'IA')}</span>
             <div class="rounded-2xl rounded-tl-sm bg-indigo-50 border border-indigo-100 p-3.5 space-y-1.5">
               <div class="flex items-start justify-between gap-2">
-                <p class="text-sm font-semibold text-slate-900">${escapeHtml(m.text)}</p>
+                <p class="text-sm font-semibold text-slate-900">${wrapEnglishWords(m.text)}</p>
                 <button type="button" data-speak="${escapeAttr(m.text)}" class="shrink-0 w-8 h-8 rounded-lg bg-white border border-indigo-200 text-indigo-600 flex items-center justify-center">
                   ${speakerIconSvg('w-4 h-4')}
                 </button>
               </div>
-              ${m.translation ? `<p class="text-xs text-slate-500">${escapeHtml(m.translation)}</p>` : ''}
+              ${
+                m.translation
+                  ? `<div><button type="button" data-toggle-translation="${transId}" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700">👁️ Descubrir traducción</button><p id="${transId}" class="hidden mt-1 text-xs text-slate-500">${escapeHtml(m.translation)}</p></div>`
+                  : ''
+              }
               ${m.correction ? `<p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1">💡 ${escapeHtml(m.correction)}</p>` : ''}
             </div>
           </div>
@@ -1449,101 +1533,438 @@ function renderHowToSay() {
   });
 }
 
-// --- MÚSICA, PODCAST Y SERIE DE TV (INMERSIÓN) ---
-function getTodayMediaStorageKey() {
-  if (!state.user) return '';
-  return `vocab_media_${state.user.uid}_${getLocalDateString()}`;
+// --- GÉNEROS FAVORITOS (CONFIGURACIÓN) ---
+function getGenresStorageKey() {
+  return state.user ? `vocab_genres_${state.user.uid}` : '';
 }
 
-function saveTodayMedia(mediaObj) {
-  const key = getTodayMediaStorageKey();
-  if (!key || !mediaObj) return;
-  localStorage.setItem(key, JSON.stringify(mediaObj));
-  if (mediaObj.song?.title) state.seenMediaTitles.push(mediaObj.song.title);
-  if (mediaObj.watchOrListen?.title) state.seenMediaTitles.push(mediaObj.watchOrListen.title);
+function getAllSelectedGenres() {
+  const custom = state.customGenresText
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return [...new Set([...state.favoriteGenres, ...custom])];
 }
 
-function restoreTodayMedia() {
-  const key = getTodayMediaStorageKey();
+function saveFavoriteGenres() {
+  const key = getGenresStorageKey();
+  if (!key) return;
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      favoriteGenres: state.favoriteGenres,
+      customGenresText: state.customGenresText,
+    })
+  );
+}
+
+function restoreFavoriteGenres() {
+  const key = getGenresStorageKey();
   if (!key) return;
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
-    if (saved) state.mediaRecommendations = saved;
+    if (saved) {
+      if (Array.isArray(saved.favoriteGenres)) state.favoriteGenres = saved.favoriteGenres;
+      if (typeof saved.customGenresText === 'string') state.customGenresText = saved.customGenresText;
+    }
   } catch {
-    state.mediaRecommendations = null;
+    // mantener defaults
+  }
+  if (el.customGenresInput) el.customGenresInput.value = state.customGenresText;
+}
+
+function renderGenresChips() {
+  if (!el.genresChipsContainer) return;
+  el.genresChipsContainer.innerHTML = AVAILABLE_GENRES.map((g) => {
+    const active = state.favoriteGenres.includes(g);
+    return `
+      <button type="button" data-genre-chip="${escapeAttr(g)}"
+        class="px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+          active
+            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+            : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200'
+        }">
+        ${active ? '✓ ' : ''}${escapeHtml(g)}
+      </button>
+    `;
+  }).join('');
+
+  el.genresChipsContainer.querySelectorAll('[data-genre-chip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const g = btn.dataset.genreChip;
+      if (state.favoriteGenres.includes(g)) {
+        state.favoriteGenres = state.favoriteGenres.filter((x) => x !== g);
+      } else {
+        state.favoriteGenres.push(g);
+      }
+      saveFavoriteGenres();
+      renderGenresChips();
+    });
+  });
+}
+
+// --- LECTURA CORTA (FRAGMENTOS DE HISTORIAS POR GÉNEROS FAVORITOS) ---
+async function handleGenerateReading() {
+  if (state.reading.loading) return;
+  state.reading.loading = true;
+  setButtonLoading(el.generateReadingBtn, true, 'Escribiendo historia...');
+  el.readingContainer.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-indigo-600 animate-pulse">Creando una lectura corta según tus géneros favoritos y nivel...</div>`;
+
+  try {
+    const reading = await requestReadingStory({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      favoriteGenres: getAllSelectedGenres(),
+      lessonWords: getCurrentLessonContextItems().map((it) => it.word),
+    });
+
+    state.reading.data = reading;
+    if (Array.isArray(reading.glossary)) {
+      registerDictionaryEntries(reading.glossary);
+    }
+    renderReadingSection();
+  } catch (error) {
+    showToast(error.message, 'error');
+    el.readingContainer.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-rose-600">${escapeHtml(error.message)}</div>`;
+  } finally {
+    state.reading.loading = false;
+    setButtonLoading(el.generateReadingBtn, false, 'Nueva lectura');
   }
 }
 
-async function handleRefreshMedia() {
-  if (state.isLoadingMedia) return;
-  state.isLoadingMedia = true;
-  setButtonLoading(el.refreshMediaBtn, true, 'Buscando...');
-  el.mediaContainer.innerHTML = `<div class="vocab-card rounded-2xl p-6 text-center text-sm text-indigo-600 animate-pulse">Buscando una canción y una serie/podcast ideales para tu nivel...</div>`;
+function renderReadingSection() {
+  const r = state.reading.data;
+  if (!r || !Array.isArray(r.paragraphs)) return;
 
+  const fullTextEn = r.paragraphs.map((p) => p.en).join(' ');
+
+  el.readingContainer.innerHTML = `
+    <article class="vocab-card rounded-2xl p-5 sm:p-7 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-slate-100 pb-4">
+        <div>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+            📖 ${escapeHtml(r.genreEs || 'Historia corta')} · Nivel ${escapeHtml(state.profile?.englishLevel || 'A1')}
+          </span>
+          <h3 class="mt-2 text-2xl font-extrabold text-slate-900">${wrapEnglishWords(r.titleEn)}</h3>
+          <div class="mt-1">
+            <button type="button" data-toggle-translation="reading-title-es" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700">
+              👁️ Descubrir traducción
+            </button>
+            <p id="reading-title-es" class="hidden text-xs text-slate-500 mt-0.5">${escapeHtml(r.titleEs)}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" data-speak-slow="${escapeAttr(fullTextEn)}" class="px-3 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-700">
+            🐢 Leer lento
+          </button>
+          <button type="button" data-speak="${escapeAttr(fullTextEn)}" class="px-3.5 h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-semibold text-indigo-700 flex items-center gap-1.5">
+            ${speakerIconSvg('w-4 h-4')} Escuchar todo
+          </button>
+        </div>
+      </div>
+
+      <p class="text-[11px] text-slate-400">💡 Pasa el mouse o toca cualquier palabra subrayada en inglés para ver su traducción y pronunciación.</p>
+
+      <div class="space-y-4">
+        ${r.paragraphs
+          .map(
+            (p, idx) => `
+            <div class="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-4 space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-base font-medium text-slate-900 leading-relaxed">${wrapEnglishWords(p.en)}</p>
+                <button type="button" data-speak="${escapeAttr(p.en)}" class="shrink-0 w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center">
+                  ${speakerIconSvg('w-4 h-4')}
+                </button>
+              </div>
+              <div>
+                <button type="button" data-toggle-translation="read-p-es-${idx}" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700">
+                  👁️ Descubrir traducción
+                </button>
+                <p id="read-p-es-${idx}" class="hidden mt-1.5 text-sm text-slate-600 leading-relaxed">${escapeHtml(p.es)}</p>
+              </div>
+            </div>
+          `
+          )
+          .join('')}
+      </div>
+    </article>
+  `;
+}
+
+// --- DICCIONARIO INTERACTIVO FLOTANTE (HOVER / TAP EN CUALQUIER PALABRA EN INGLÉS) ---
+let dictHoverTimer = null;
+let dictActiveWordEl = null;
+
+function syncUserVocabularyToDictionary() {
+  const entries = [];
+  for (const item of state.allWords) {
+    if (!item?.word || item.type === 'expression') continue;
+    entries.push({
+      word: item.word,
+      translationEs: item.translation,
+      phoneticEs: getPronunciationForTense(item, 'base'),
+    });
+    if (item.forms?.past) {
+      entries.push({
+        word: item.forms.past,
+        translationEs: `${item.translation} (pasado)`,
+        phoneticEs: getPronunciationForTense(item, 'past'),
+      });
+    }
+    if (item.forms?.participle) {
+      entries.push({
+        word: item.forms.participle,
+        translationEs: `${item.translation} (participio)`,
+        phoneticEs: getPronunciationForTense(item, 'participle'),
+      });
+    }
+  }
+  registerDictionaryEntries(entries);
+}
+
+function initDictionaryTooltip() {
+  if (!el.dictTooltip) return;
+
+  document.addEventListener('mouseover', (e) => {
+    const wordEl = e.target.closest('.dict-word');
+    if (!wordEl) return;
+    clearTimeout(dictHoverTimer);
+    dictHoverTimer = setTimeout(() => {
+      showDictionaryForElement(wordEl);
+    }, 280);
+  });
+
+  document.addEventListener('mouseout', (e) => {
+    const wordEl = e.target.closest('.dict-word');
+    if (wordEl) {
+      clearTimeout(dictHoverTimer);
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const wordEl = e.target.closest('.dict-word');
+    if (wordEl) {
+      e.stopPropagation();
+      clearTimeout(dictHoverTimer);
+      showDictionaryForElement(wordEl);
+      return;
+    }
+    if (!e.target.closest('#dict-tooltip')) {
+      hideDictionaryTooltip();
+    }
+  });
+}
+
+function hideDictionaryTooltip() {
+  if (!el.dictTooltip) return;
+  el.dictTooltip.classList.add('hidden');
+  dictActiveWordEl = null;
+}
+
+function positionDictTooltip(targetEl) {
+  const rect = targetEl.getBoundingClientRect();
+  const tip = el.dictTooltip;
+  tip.classList.remove('hidden');
+  const tipRect = tip.getBoundingClientRect();
+  let top = rect.top - tipRect.height - 10;
+  if (top < 10) top = rect.bottom + 10;
+  let left = rect.left + rect.width / 2 - tipRect.width / 2;
+  left = Math.max(10, Math.min(left, window.innerWidth - tipRect.width - 10));
+  tip.style.top = `${top}px`;
+  tip.style.left = `${left}px`;
+}
+
+async function showDictionaryForElement(wordEl) {
+  const rawWord = wordEl.dataset.dictWord;
+  if (!rawWord) return;
+  dictActiveWordEl = wordEl;
+
+  const local = lookupWordLocal(rawWord);
+  if (local) {
+    renderDictTooltipContent(rawWord, local.translationEs, local.phoneticEs);
+    positionDictTooltip(wordEl);
+    return;
+  }
+
+  // Fallback a Gemini solo si la palabra no está en diccionario base/glosario/caché
+  el.dictTooltip.innerHTML = `
+    <div class="flex items-center justify-between gap-3">
+      <strong class="text-sm text-white">${escapeHtml(rawWord)}</strong>
+      <span class="text-[11px] text-indigo-300 animate-pulse">Buscando...</span>
+    </div>
+  `;
+  positionDictTooltip(wordEl);
+
+  if (!state.user?.email) return;
   try {
-    const lessonWords = getCurrentLessonContextItems().map((it) => it.word);
+    const entry = await requestLookupWord({ userEmail: state.user.email, word: rawWord });
+    if (entry && entry.translationEs) {
+      registerDictionaryEntries([
+        { word: rawWord, translationEs: entry.translationEs, phoneticEs: entry.phoneticEs },
+      ]);
+      if (dictActiveWordEl === wordEl) {
+        renderDictTooltipContent(rawWord, entry.translationEs, entry.phoneticEs);
+        positionDictTooltip(wordEl);
+      }
+    }
+  } catch {
+    if (dictActiveWordEl === wordEl) {
+      renderDictTooltipContent(rawWord, 'No disponible ahora', '');
+    }
+  }
+}
+
+function renderDictTooltipContent(word, translationEs, phoneticEs) {
+  el.dictTooltip.innerHTML = `
+    <div class="flex items-start justify-between gap-2.5">
+      <div>
+        <p class="text-sm font-extrabold text-white leading-tight">${escapeHtml(word)}</p>
+        <p class="text-xs font-semibold text-emerald-300 mt-0.5">${escapeHtml(translationEs)}</p>
+        ${
+          phoneticEs
+            ? `<p class="text-[11px] text-indigo-200 mt-1">🗣️ Suena: <span class="font-mono text-white">${escapeHtml(phoneticEs)}</span></p>`
+            : ''
+        }
+      </div>
+      <button type="button" data-speak="${escapeAttr(word)}" class="shrink-0 w-8 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center">
+        ${speakerIconSvg('w-4 h-4')}
+      </button>
+    </div>
+  `;
+}
+
+// --- MÚSICA, PODCAST Y SERIE DE TV (CON MÚLTIPLES PLATAFORMAS + SERIE BLOQUEADA HASTA TERMINAR) ---
+function getMediaStorageKey() {
+  return state.user ? `vocab_media_state_${state.user.uid}` : '';
+}
+
+function saveMediaState() {
+  const key = getMediaStorageKey();
+  if (!key) return;
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      todaySong: state.todaySong,
+      activeSeries: state.activeSeries,
+      completedSeries: state.completedSeries,
+      seenSongTitles: state.seenSongTitles.slice(-25),
+    })
+  );
+}
+
+function restoreMediaState() {
+  const key = getMediaStorageKey();
+  if (!key) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (saved) {
+      state.todaySong = saved.todaySong || null;
+      state.activeSeries = saved.activeSeries || null;
+      state.completedSeries = Array.isArray(saved.completedSeries) ? saved.completedSeries : [];
+      state.seenSongTitles = Array.isArray(saved.seenSongTitles) ? saved.seenSongTitles : [];
+    }
+  } catch {
+    // ignorar
+  }
+}
+
+async function handleRefreshSong() {
+  if (state.isLoadingSong) return;
+  state.isLoadingSong = true;
+  setButtonLoading(el.refreshSongBtn, true, 'Buscando canción...');
+  try {
     const media = await requestMediaRecommendations({
       userEmail: state.user.email,
       profile: state.profile || DEFAULT_PROFILE,
-      lessonWords,
-      excludeTitles: state.seenMediaTitles,
+      lessonWords: getCurrentLessonContextItems().map((it) => it.word),
+      excludeTitles: state.seenSongTitles,
+      favoriteGenres: getAllSelectedGenres(),
+      mode: 'song',
     });
-    state.mediaRecommendations = media;
-    saveTodayMedia(media);
-    renderMediaSection();
+    if (media?.song) {
+      state.todaySong = media.song;
+      if (media.song.title) state.seenSongTitles.push(media.song.title);
+      saveMediaState();
+      renderMediaSection();
+    }
   } catch (error) {
     showToast(error.message, 'error');
-    renderMediaSection();
   } finally {
-    state.isLoadingMedia = false;
-    setButtonLoading(el.refreshMediaBtn, false, 'Recomendar otros');
+    state.isLoadingSong = false;
+    setButtonLoading(el.refreshSongBtn, false, '🎵 Otra canción');
+  }
+}
+
+async function handleRecommendSeries() {
+  if (state.activeSeries) {
+    showToast('Primero marca tu serie/película actual como terminada para pedir otra.', 'info');
+    return;
+  }
+  if (state.isLoadingSeries) return;
+  state.isLoadingSeries = true;
+  setButtonLoading(el.recommendSeriesBtn, true, 'Buscando serie...');
+  try {
+    const excludeTitles = state.completedSeries.map((s) => s.title).filter(Boolean);
+    const media = await requestMediaRecommendations({
+      userEmail: state.user.email,
+      profile: state.profile || DEFAULT_PROFILE,
+      lessonWords: getCurrentLessonContextItems().map((it) => it.word),
+      excludeTitles,
+      favoriteGenres: getAllSelectedGenres(),
+      mode: 'series',
+    });
+    if (media?.watchOrListen) {
+      state.activeSeries = media.watchOrListen;
+      saveMediaState();
+      renderMediaSection();
+      showToast('¡Serie/Película asignada! Mírala de principio a fin y márcala al terminar.', 'success');
+    }
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    state.isLoadingSeries = false;
+    renderMediaSection();
   }
 }
 
 function renderMediaSection() {
   if (!el.mediaContainer) return;
-  const media = state.mediaRecommendations;
 
-  if (!media || (!media.song && !media.watchOrListen)) {
-    el.mediaContainer.innerHTML = `
-      <div class="vocab-card rounded-2xl p-8 text-center space-y-3">
-        <p class="text-sm text-slate-600">
-          Cada vez que generas tu <strong>Lección de Hoy</strong>, recibirás automáticamente una
-          <strong class="text-indigo-600">canción en inglés</strong> y un
-          <strong class="text-pink-600">podcast, video o serie de TV</strong> para tu nivel.
-        </p>
-        <p class="text-xs text-slate-400">También puedes pulsar <strong>Recomendar otros</strong> arriba ahora mismo.</p>
-      </div>
-    `;
-    return;
+  // Bloquear botón de recomendar serie mientras haya una activa
+  if (el.recommendSeriesBtn) {
+    if (state.activeSeries) {
+      el.recommendSeriesBtn.disabled = true;
+      el.recommendSeriesBtn.textContent = '🔒 Serie en curso';
+      el.recommendSeriesBtn.classList.add('opacity-60', 'cursor-not-allowed');
+    } else {
+      el.recommendSeriesBtn.disabled = false;
+      el.recommendSeriesBtn.textContent = '🎬 Recomendar serie / película';
+      el.recommendSeriesBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+    }
   }
 
-  const song = media.song;
-  const watch = media.watchOrListen;
-  const songYtUrl = song
-    ? `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.title} ${song.artist} lyrics`)}`
-    : '#';
-  const watchYtUrl = watch
-    ? `https://www.youtube.com/results?search_query=${encodeURIComponent(`${watch.title} ${watch.format} english`)}`
-    : '#';
+  const song = state.todaySong;
+  const watch = state.activeSeries;
 
-  el.mediaContainer.innerHTML = `
-    ${
-      song
-        ? `
+  const songCardHtml = song
+    ? (() => {
+        const q = encodeURIComponent(`${song.title} ${song.artist}`);
+        const ytUrl = `https://www.youtube.com/results?search_query=${q}+lyrics`;
+        const spUrl = `https://open.spotify.com/search/${q}`;
+        return `
           <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-3.5">
-            <div class="flex items-start justify-between gap-3">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div>
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-pink-50 text-pink-700 border border-pink-200">
-                  🎵 Canción recomendada
+                  🎵 Canción para tu nivel (${escapeHtml(state.profile?.englishLevel || 'A1')})
                 </span>
                 <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(song.title)}</h3>
                 <p class="text-sm font-semibold text-indigo-600">${escapeHtml(song.artist)}</p>
               </div>
-              <a href="${songYtUrl}" target="_blank" rel="noopener noreferrer"
-                class="shrink-0 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">
-                ▶ Buscar en YouTube
-              </a>
+              <div class="flex flex-wrap gap-2 shrink-0">
+                <a href="${ytUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">▶ YouTube</a>
+                <a href="${spUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">🎧 Spotify</a>
+              </div>
             </div>
 
             <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(song.reasonEs)}</p>
@@ -1551,45 +1972,106 @@ function renderMediaSection() {
             <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
               <span class="block text-[11px] font-bold uppercase text-indigo-600 mb-1">Frase clave de la canción</span>
               <div class="flex items-start justify-between gap-2">
-                <p class="text-sm font-semibold text-slate-900">"${escapeHtml(song.keyLyricEn)}"</p>
+                <p class="text-sm font-semibold text-slate-900">"${wrapEnglishWords(song.keyLyricEn)}"</p>
                 <button type="button" data-speak="${escapeAttr(song.keyLyricEn)}" class="shrink-0 w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center">
                   ${speakerIconSvg('w-4 h-4')}
                 </button>
               </div>
-              <p class="mt-1 text-xs text-slate-500">${escapeHtml(song.keyLyricEs)}</p>
+              <div class="mt-1.5">
+                <button type="button" data-toggle-translation="song-lyric-es" class="text-[11px] font-semibold text-indigo-600">👁️ Descubrir traducción</button>
+                <p id="song-lyric-es" class="hidden mt-1 text-xs text-slate-500">${escapeHtml(song.keyLyricEs)}</p>
+              </div>
             </div>
           </article>
-        `
-        : ''
-    }
+        `;
+      })()
+    : `
+      <div class="vocab-card rounded-2xl p-6 text-center text-sm text-slate-500">
+        Pulsa <strong class="text-pink-600">🎵 Otra canción</strong> o genera tu Lección de Hoy para recibir una canción adaptada a tu nivel.
+      </div>
+    `;
 
-    ${
-      watch
-        ? `
-          <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-3.5">
-            <div class="flex items-start justify-between gap-3">
+  const seriesCardHtml = watch
+    ? (() => {
+        const q = encodeURIComponent(watch.title);
+        return `
+          <article class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4 border-2 border-indigo-200">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div>
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  🎬 ${escapeHtml(watch.format || 'Serie / Podcast')} · ${escapeHtml(watch.platform || 'YouTube')}
-                </span>
-                <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(watch.title)}</h3>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    🎬 ${escapeHtml(watch.format || 'Serie / Película')} · Nivel ${escapeHtml(state.profile?.englishLevel || 'A1')}
+                  </span>
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                    En curso (ver de principio a fin)
+                  </span>
+                </div>
+                <h3 class="mt-2 text-2xl font-extrabold text-slate-900">${escapeHtml(watch.title)}</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Plataforma sugerida: <strong class="text-slate-800">${escapeHtml(watch.platform || 'Streaming')}</strong></p>
               </div>
-              <a href="${watchYtUrl}" target="_blank" rel="noopener noreferrer"
-                class="shrink-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
-                ▶ Buscar en YouTube
-              </a>
+              <button id="complete-series-btn" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shrink-0">
+                ✓ Marcar como terminada
+              </button>
             </div>
 
             <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(watch.reasonEs)}</p>
 
             <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-900">
-              💡 <strong>Cómo aprovecharlo:</strong> ${escapeHtml(watch.studyTipEs)}
+              💡 <strong>Cómo verla para aprender más:</strong> ${escapeHtml(watch.studyTipEs)}
+            </div>
+
+            <div>
+              <span class="block text-[11px] font-semibold text-slate-400 mb-2">Buscar directamente en:</span>
+              <div class="flex flex-wrap gap-2">
+                <a href="https://www.netflix.com/search?q=${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">Netflix</a>
+                <a href="https://www.disneyplus.com/search?q=${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition">Disney+</a>
+                <a href="https://www.primevideo.com/search?phrase=${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">Prime Video</a>
+                <a href="https://www.youtube.com/results?search_query=${q}+english" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">YouTube</a>
+                <a href="https://open.spotify.com/search/${q}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Spotify</a>
+              </div>
             </div>
           </article>
-        `
-        : ''
-    }
-  `;
+        `;
+      })()
+    : `
+      <div class="vocab-card rounded-2xl p-6 text-center space-y-2">
+        <p class="text-sm font-semibold text-slate-700">No tienes ninguna serie o película en curso.</p>
+        <p class="text-xs text-slate-500">
+          Pulsa <strong class="text-indigo-600">🎬 Recomendar serie / película</strong> arriba para que te asigne una acorde a tu nivel y tus géneros favoritos. No se generará otra hasta que la marques como terminada.
+        </p>
+      </div>
+    `;
+
+  const completedHtml =
+    state.completedSeries.length > 0
+      ? `
+        <div class="vocab-card rounded-2xl p-4 space-y-2">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Terminadas (${state.completedSeries.length})</h4>
+          <div class="flex flex-wrap gap-2">
+            ${state.completedSeries
+              .map(
+                (s) =>
+                  `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ ${escapeHtml(s.title)}</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+  el.mediaContainer.innerHTML = songCardHtml + seriesCardHtml + completedHtml;
+
+  document.getElementById('complete-series-btn')?.addEventListener('click', () => {
+    if (!state.activeSeries) return;
+    state.completedSeries.unshift({
+      title: state.activeSeries.title,
+      finishedAt: getLocalDateString(),
+    });
+    state.activeSeries = null;
+    saveMediaState();
+    renderMediaSection();
+    showToast('¡Genial! Serie marcada como terminada. Ya puedes pedir una nueva recomendación.', 'success');
+  });
 }
 
 // --- MONÓLOGO ESCRITO + CORRECCIÓN GRAMATICAL ---
@@ -1731,7 +2213,7 @@ function renderMonologueEvaluation() {
             </button>
           </div>
         </div>
-        <p class="text-sm font-semibold text-slate-900 leading-relaxed">${escapeHtml(ev.correctedTextEn)}</p>
+        <p class="text-sm font-semibold text-slate-900 leading-relaxed">${wrapEnglishWords(ev.correctedTextEn)}</p>
       </div>
 
       ${mistakesHtml}
@@ -1913,12 +2395,15 @@ function renderReviewSection() {
               <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 ${card.forms ? `<span class="block text-[11px] font-bold uppercase text-indigo-600 mb-1">Ejemplo en ${TENSE_LABELS[activeTense]}</span>` : ''}
                 <div class="flex items-start justify-between gap-2">
-                  <p class="text-sm font-medium text-slate-800 leading-relaxed">"${escapeHtml(currentExample.en)}"</p>
+                  <p class="text-sm font-medium text-slate-800 leading-relaxed">"${wrapEnglishWords(currentExample.en)}"</p>
                   <button type="button" data-speak="${escapeAttr(currentExample.en)}" class="shrink-0 w-8 h-8 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-indigo-600 flex items-center justify-center">
                     ${speakerIconSvg('w-4 h-4')}
                   </button>
                 </div>
-                <p class="mt-1.5 text-xs text-slate-500">${escapeHtml(currentExample.es)}</p>
+                <div class="mt-1.5">
+                  <button type="button" data-toggle-translation="rev-ex-es-${escapeAttr(card.id)}" class="text-[11px] font-semibold text-indigo-600">👁️ Descubrir traducción</button>
+                  <p id="rev-ex-es-${escapeAttr(card.id)}" class="hidden mt-1 text-xs text-slate-500">${escapeHtml(currentExample.es)}</p>
+                </div>
               </div>
 
               <div class="pt-2">

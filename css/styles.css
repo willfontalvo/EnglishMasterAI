@@ -157,6 +157,33 @@ body {
   }
 }
 
+/* Palabras clicables / hover del diccionario interactivo */
+.dict-word {
+  border-bottom: 1px dotted rgba(91, 77, 245, 0.35);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dict-word:hover {
+  background-color: #eef0ff;
+  color: #4c3de3;
+}
+
+/* Tooltip flotante del diccionario */
+#dict-tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: 260px;
+  background: #14182b;
+  color: #ffffff;
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: auto;
+}
+
 /* Toast notifications */
 .toast-enter {
   animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);

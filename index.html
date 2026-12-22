@@ -93,6 +93,11 @@
             <span>Lecciones</span>
           </button>
 
+          <button type="button" data-tab-target="reading" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>Lectura</span>
+          </button>
+
           <button type="button" data-tab-target="roleplay" class="sidebar-nav-btn nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium">
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span>Roleplay</span>
@@ -336,6 +341,17 @@
                 </span>
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700">Escribir</span>
               </button>
+
+              <button type="button" data-tab-target="reading" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-xl px-2 transition">
+                <span class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-full bg-sky-600 text-white flex items-center justify-center text-xs font-bold">6</span>
+                  <span>
+                    <span class="block text-sm font-semibold text-slate-900">Lectura corta por tus géneros</span>
+                    <span class="block text-xs text-slate-500">Fragmento de historia con diccionario al pasar por cada palabra</span>
+                  </span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700">Leer</span>
+              </button>
             </div>
           </div>
         </section>
@@ -467,15 +483,41 @@
             <div>
               <h2 class="text-xl font-extrabold text-slate-900">Música, Podcast y Serie de TV</h2>
               <p class="text-xs text-slate-500 mt-1">
-                Una canción en inglés + un podcast, video o serie de TV recomendados para esta lección y tu nivel.
+                Canciones para tu lección y una serie/película a la vez (acorde a tu nivel y géneros favoritos) hasta que la marques como terminada.
               </p>
             </div>
-            <button id="refresh-media-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold shrink-0">
-              Recomendar otros
-            </button>
+            <div class="flex flex-wrap gap-2 shrink-0">
+              <button id="refresh-song-btn" type="button" class="px-4 py-2.5 rounded-xl bg-pink-50 hover:bg-pink-100 border border-pink-200 text-pink-700 text-xs font-semibold transition">
+                🎵 Otra canción
+              </button>
+              <button id="recommend-series-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-xs font-semibold">
+                🎬 Recomendar serie / película
+              </button>
+            </div>
           </div>
 
           <div id="media-container" class="space-y-4"></div>
+        </section>
+
+        <!-- 5D. LECTURA CORTA (FRAGMENTOS DE HISTORIAS POR GÉNEROS FAVORITOS) -->
+        <section id="tab-reading" class="view-panel hidden space-y-5">
+          <div class="vocab-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900">Lectura Corta</h2>
+              <p class="text-xs text-slate-500 mt-1">
+                Fragmentos de historias creadas según tus géneros favoritos y nivel. Pasa el cursor o toca cualquier palabra en inglés para ver su traducción y pronunciación.
+              </p>
+            </div>
+            <button id="generate-reading-btn" type="button" class="btn-brand px-4 py-2.5 rounded-xl text-sm font-semibold shrink-0">
+              Nueva lectura
+            </button>
+          </div>
+
+          <div id="reading-container" class="space-y-4">
+            <div class="vocab-card rounded-2xl p-8 text-center text-sm text-slate-500">
+              Pulsa <strong class="text-indigo-600">Nueva lectura</strong> para generar una historia corta basada en tus géneros favoritos (puedes elegir tus géneros en <strong>Configuración</strong>).
+            </div>
+          </div>
         </section>
 
         <!-- 5C. MONÓLOGO ESCRITO + CORRECCIÓN GRAMATICAL -->
@@ -672,6 +714,21 @@
             </button>
           </div>
 
+          <div class="vocab-card rounded-2xl p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Géneros favoritos (Lecturas y Series/Películas)</h3>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Selecciona los géneros que te gustan para generar tus lecturas cortas y recomendaciones de series o películas.
+              </p>
+            </div>
+            <div id="genres-chips-container" class="flex flex-wrap gap-2"></div>
+            <div>
+              <label for="custom-genres-input" class="block text-xs font-semibold text-slate-700 mb-1.5">Otros géneros o temas (opcional, separados por coma)</label>
+              <input id="custom-genres-input" type="text" maxlength="160" placeholder="Ej. Navegación, programación, documentales, anime..."
+                class="w-full rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500" />
+            </div>
+          </div>
+
           <div class="vocab-card rounded-2xl p-5 sm:p-6 flex items-center justify-between gap-4">
             <div>
               <h3 class="text-base font-bold text-slate-900">Estilo del menú lateral</h3>
@@ -711,8 +768,9 @@
     </nav>
   </div>
 
+  <div id="dict-tooltip" class="hidden" role="tooltip"></div>
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/ui.js?v=7"></script>
+  <script type="module" src="./js/ui.js?v=8"></script>
 </body>
 </html>

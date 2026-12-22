@@ -114,13 +114,15 @@ export async function requestHowToSay({ userEmail, profile, queryEs }) {
 }
 
 /**
- * 5. Solicita una nueva recomendación de canción + podcast/video/serie de TV.
+ * 5. Solicita una nueva recomendación de canción y/o serie/película/podcast.
  */
 export async function requestMediaRecommendations({
   userEmail,
   profile,
   lessonWords = [],
   excludeTitles = [],
+  favoriteGenres = [],
+  mode = 'both',
 }) {
   const data = await postToProxy({
     action: 'recommend_media',
@@ -128,6 +130,8 @@ export async function requestMediaRecommendations({
     profile,
     lessonWords,
     excludeTitles,
+    favoriteGenres,
+    mode,
   });
 
   return data.mediaRecommendations;
@@ -160,4 +164,37 @@ export async function requestGradeMonologue({ userEmail, profile, topic, userTex
   });
 
   return data.evaluation;
+}
+
+/**
+ * 8. Genera una pequeña lectura (fragmento de historia) según géneros favoritos y nivel.
+ */
+export async function requestReadingStory({
+  userEmail,
+  profile,
+  favoriteGenres = [],
+  lessonWords = [],
+}) {
+  const data = await postToProxy({
+    action: 'generate_reading',
+    userEmail,
+    profile,
+    favoriteGenres,
+    lessonWords,
+  });
+
+  return data.reading;
+}
+
+/**
+ * 9. Consulta rápida de diccionario para una palabra en inglés no cacheada localmente.
+ */
+export async function requestLookupWord({ userEmail, word }) {
+  const data = await postToProxy({
+    action: 'lookup_word',
+    userEmail,
+    word,
+  });
+
+  return data.entry;
 }

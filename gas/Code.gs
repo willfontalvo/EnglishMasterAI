@@ -86,6 +86,12 @@ function doPost(e) {
     if (action === 'grade_monologue') {
       return handleGradeMonologue(apiKey, model, payload);
     }
+    if (action === 'generate_reading') {
+      return handleGenerateReading(apiKey, model, payload);
+    }
+    if (action === 'lookup_word') {
+      return handleLookupWord(apiKey, model, payload);
+    }
 
     return handleGenerateVocabulary(apiKey, model, payload);
   } catch (error) {
@@ -495,7 +501,8 @@ function handleHowToSay(apiKey, model, payload) {
 }
 
 /**
- * 5. Recomienda una canción en inglés + un podcast, video o serie de TV según el nivel e intereses.
+ * 5. Recomienda canción y/o serie/película/podcast según nivel e intereses/géneros.
+ *    Soporta payload.mode: "both" | "song" | "series"
  */
 function handleRecommendMedia(apiKey, model, payload) {
   var profile = payload.profile || {};
@@ -504,18 +511,23 @@ function handleRecommendMedia(apiKey, model, payload) {
     Array.isArray(profile.professions) && profile.professions.length > 0
       ? profile.professions.join(', ')
       : 'Intereses generales';
+  var genres = Array.isArray(payload.favoriteGenres) && payload.favoriteGenres.length > 0
+    ? payload.favoriteGenres.join(', ')
+    : 'Aventura, Comedia, Ciencia Ficción';
   var lessonWords = Array.isArray(payload.lessonWords) ? payload.lessonWords.slice(0, 10) : [];
-  var excludeTitles = Array.isArray(payload.excludeTitles) ? payload.excludeTitles.slice(0, 20) : [];
+  var excludeTitles = Array.isArray(payload.excludeTitles) ? payload.excludeTitles.slice(0, 30) : [];
+  var mode = String(payload.mode || 'both').trim();
 
   var prompt = [
-    'Eres un tutor de inglés experto en aprendizaje por inmersión para hispanohablantes (nivel ' + level + ').',
+    'Eres un tutor de inglés experto en aprendizaje por inmersión para hispanohablantes (nivel EXACTO: ' + level + ').',
     'Intereses/profesiones del estudiante: ' + professions,
+    'Géneros favoritos de libros/películas/series: ' + genres,
     'Vocabulario reciente: ' + (lessonWords.join(', ') || 'inglés cotidiano'),
-    excludeTitles.length > 0 ? 'NO repitas estos títulos ya recomendados: ' + excludeTitles.join(', ') : '',
+    excludeTitles.length > 0 ? 'PROHIBIDO repetir estos títulos ya vistos/recomendados: ' + excludeTitles.join(', ') : '',
     '',
-    'Recomienda:',
-    '1. "song": 1 canción REAL y conocida en inglés con pronunciación clara para nivel ' + level + ' ("title", "artist", "reasonEs", "keyLyricEn", "keyLyricEs").',
-    '2. "watchOrListen": 1 podcast, canal/video de YouTube o serie de TV REAL ideal para nivel ' + level + ' ("title", "format", "platform", "reasonEs", "studyTipEs").',
+    'Modo solicitado: ' + mode,
+    '1. "song": 1 canción REAL y conocida en inglés con pronunciación clara y velocidad adecuada para nivel ' + level + ' ("title", "artist", "reasonEs", "keyLyricEn", "keyLyricEs").',
+    '2. "watchOrListen": 1 Serie de TV, Película o Podcast REAL en inglés que encaje con los géneros favoritos (' + genres + ') y sea 100% comprensible para nivel ' + level + ' ("title", "format": "Serie de TV" | "Película" | "Podcast", "platform": ej. "Netflix", "Disney+", "Prime Video", "YouTube", "Spotify", "reasonEs", "studyTipEs").',
   ].join('\n');
 
   var schema = {
@@ -655,6 +667,103 @@ function handleGradeMonologue(apiKey, model, payload) {
   return buildJsonResponse({
     ok: true,
     evaluation: parsed,
+  });
+}
+
+/**
+ * 8. Genera una pequeña lectura (fragmento de historia) según géneros favoritos y nivel.
+ */
+function handleGenerateReading(apiKey, model, payload) {
+  var profile = payload.profile || {};
+  var level = String(profile.englishLevel || 'A1').trim();
+  var genres =
+    Array.isArray(payload.favoriteGenres) && payload.favoriteGenres.length > 0
+      ? payload.favoriteGenres.join(', ')
+      : 'Aventura, Misterio, Ciencia Ficción';
+  var lessonWords = Array.isArray(payload.lessonWords) ? payload.lessonWords.slice(0, 8) : [];
+
+  var prompt = [
+    'Eres un escritor de micro-historias educativas en inglés para estudiantes hispanohablantes de nivel ' + level + '.',
+    'Géneros favoritos del lector: ' + genres,
+    lessonWords.length > 0 ? 'Si encaja de forma natural, incluye 2 o 3 de estas palabras: ' + lessonWords.join(', ') : '',
+    '',
+    'Escribe un fragmento entretenido de una historia corta en inglés (exactamente 3 párrafos cortos de 2-3 frases cada uno, vocabulario natural y claro para nivel ' + level + ').',
+    'Devuelve JSON estricto con:',
+    '- "titleEn": título atractivo en inglés.',
+    '- "titleEs": título en español.',
+    '- "genreEs": el género elegido (ej. "Ciencia Ficción", "Misterio").',
+    '- "paragraphs": arreglo de 3 objetos { "en": párrafo en inglés, "es": traducción natural al español }.',
+    '- "glossary": arreglo de las 12-18 palabras clave más útiles del texto con { "word": palabra exacta en minúsculas, "translationEs": traducción corta al español, "phoneticEs": pronunciación ÚNICAMENTE con alfabeto español (PROHIBIDO IPA o barras /, ej. "good" -> "gud") }.',
+  ].join('\n');
+
+  var schema = {
+    type: 'OBJECT',
+    properties: {
+      titleEn: { type: 'STRING' },
+      titleEs: { type: 'STRING' },
+      genreEs: { type: 'STRING' },
+      paragraphs: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            en: { type: 'STRING' },
+            es: { type: 'STRING' },
+          },
+          required: ['en', 'es'],
+        },
+      },
+      glossary: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            word: { type: 'STRING' },
+            translationEs: { type: 'STRING' },
+            phoneticEs: { type: 'STRING' },
+          },
+          required: ['word', 'translationEs', 'phoneticEs'],
+        },
+      },
+    },
+    required: ['titleEn', 'titleEs', 'genreEs', 'paragraphs', 'glossary'],
+  };
+
+  var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.85);
+  return buildJsonResponse({
+    ok: true,
+    reading: parsed,
+  });
+}
+
+/**
+ * 9. Diccionario rápido al pasar/tocar cualquier palabra en inglés.
+ */
+function handleLookupWord(apiKey, model, payload) {
+  var word = String(payload.word || '').trim().slice(0, 60);
+  if (!word) {
+    return buildJsonResponse({ ok: false, error: 'Palabra vacía.' });
+  }
+
+  var prompt = [
+    'Traduce al español la palabra inglesa "' + word + '" y escribe su pronunciación usando SOLO letras normales del alfabeto español (PROHIBIDO IPA o barras /, ej. "good" -> "gud", "engine" -> "én-yin").',
+    'Devuelve JSON estricto con "word", "translationEs" (breve, 1-4 palabras) y "phoneticEs".',
+  ].join('\n');
+
+  var schema = {
+    type: 'OBJECT',
+    properties: {
+      word: { type: 'STRING' },
+      translationEs: { type: 'STRING' },
+      phoneticEs: { type: 'STRING' },
+    },
+    required: ['word', 'translationEs', 'phoneticEs'],
+  };
+
+  var parsed = callGeminiJson(apiKey, model, prompt, schema, 0.2);
+  return buildJsonResponse({
+    ok: true,
+    entry: parsed,
   });
 }
 
