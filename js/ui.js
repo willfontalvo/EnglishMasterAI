@@ -47,8 +47,13 @@ const state = {
   dueWords: [],
   todayGenerated: [],
   todaySentences: [],
+  studyMode: 'anki',
+  studyIndex: 0,
+  studyCompleted: false,
   dailyTopic: '',
   dailyQuestions: [],
+  preferredVoiceName: localStorage.getItem('vocab_voice_name') || '',
+  preferredVoiceRate: Number(localStorage.getItem('vocab_voice_rate')) || 0.82,
   activeTab: 'today',
   authMode: 'login',
   reviewIndex: 0,
@@ -101,6 +106,11 @@ const el = {
   dailyQuestionsList: document.getElementById('daily-questions-list'),
   generateFromQaBtn: document.getElementById('generate-from-qa-btn'),
   generateStatus: document.getElementById('generate-status'),
+  todayStudyBar: document.getElementById('today-study-bar'),
+  todayStudyProgress: document.getElementById('today-study-progress'),
+  toggleStudyModeBtn: document.getElementById('toggle-study-mode-btn'),
+  todayAnkiContainer: document.getElementById('today-anki-container'),
+  todayListWrapper: document.getElementById('today-list-wrapper'),
   todaySentencesSection: document.getElementById('today-sentences-section'),
   todaySentencesContainer: document.getElementById('today-sentences-container'),
   todayWordsHeading: document.getElementById('today-words-heading'),
@@ -122,6 +132,9 @@ const el = {
   goalNouns: document.getElementById('goal-nouns'),
   loadPresetBtn: document.getElementById('load-preset-btn'),
   saveProfileBtn: document.getElementById('save-profile-btn'),
+  voiceSelect: document.getElementById('voice-select'),
+  voiceRate: document.getElementById('voice-rate'),
+  testVoiceBtn: document.getElementById('test-voice-btn'),
 
   toastContainer: document.getElementById('toast-container'),
 };
@@ -129,6 +142,7 @@ const el = {
 // --- Inicialización ---
 function init() {
   renderConfigBanner();
+  initSpeechVoices();
   bindEvents();
 
   if (!isFirebaseConfigured()) {
@@ -157,6 +171,8 @@ function resetState() {
   state.dueWords = [];
   state.todayGenerated = [];
   state.todaySentences = [];
+  state.studyIndex = 0;
+  state.studyCompleted = false;
   state.dailyTopic = '';
   state.dailyQuestions = [];
   state.reviewIndex = 0;
@@ -236,6 +252,29 @@ function bindEvents() {
   el.refreshQuestionsBtn.addEventListener('click', handleAskDailyQuestions);
   el.generateFromQaBtn.addEventListener('click', () => handleGenerateVocabulary(true));
   el.generateBtn.addEventListener('click', () => handleGenerateVocabulary(false));
+  el.toggleStudyModeBtn.addEventListener('click', () => {
+    state.studyMode = state.studyMode === 'anki' ? 'list' : 'anki';
+    renderTodaySection();
+  });
+
+  if (el.voiceSelect) {
+    el.voiceSelect.addEventListener('change', (e) => {
+      state.preferredVoiceName = e.target.value;
+      localStorage.setItem('vocab_voice_name', state.preferredVoiceName);
+    });
+  }
+  if (el.voiceRate) {
+    el.voiceRate.value = String(state.preferredVoiceRate);
+    el.voiceRate.addEventListener('change', (e) => {
+      state.preferredVoiceRate = Number(e.target.value) || 0.82;
+      localStorage.setItem('vocab_voice_rate', String(state.preferredVoiceRate));
+    });
+  }
+  if (el.testVoiceBtn) {
+    el.testVoiceBtn.addEventListener('click', () => {
+      speakEnglish('Hello! I am going to check the engine and wash the dishes today.', el.testVoiceBtn);
+    });
+  }
 
   el.profileForm.addEventListener('submit', handleSaveProfile);
 
@@ -264,6 +303,11 @@ function bindEvents() {
 
   // Delegación global para botones de audio (Web Speech API)
   document.addEventListener('click', (e) => {
+    const slowBtn = e.target.closest('[data-speak-slow]');
+    if (slowBtn) {
+      speakEnglish(slowBtn.dataset.speakSlow, slowBtn, 0.65);
+      return;
+    }
     const speakBtn = e.target.closest('[data-speak]');
     if (speakBtn) {
       speakEnglish(speakBtn.dataset.speak, speakBtn);
@@ -364,7 +408,11 @@ function renderStats() {
   });
 }
 
-// --- Pestaña: Hoy (Preguntas guiadas + Oraciones + Vocabulario) ---
+// --- Pestaña: Hoy (Preguntas guiadas + Estudio 1 a 1 estilo Anki) ---
+function getTodayStudyDeck() {
+  return [...state.todaySentences, ...state.todayGenerated];
+}
+
 function renderTodaySection() {
   const goal = state.profile?.dailyGoal || DEFAULT_PROFILE.dailyGoal;
   const totalGoal =
@@ -379,41 +427,145 @@ function renderTodaySection() {
 
   el.profileIncompleteBanner.classList.toggle('hidden', isProfileComplete);
 
-  // Renderizar sesión de oraciones cotidianas si hay resultados
-  if (state.todaySentences.length > 0) {
-    el.todaySentencesSection.classList.remove('hidden');
-    el.todaySentencesContainer.innerHTML = state.todaySentences
-      .map((item) => renderVocabCardHtml(item))
-      .join('');
-  } else {
-    el.todaySentencesSection.classList.add('hidden');
-    el.todaySentencesContainer.innerHTML = '';
-  }
+  const deck = getTodayStudyDeck();
 
-  // Renderizar palabras clave de hoy
-  if (state.todayGenerated.length === 0 && state.todaySentences.length === 0) {
-    el.todayWordsHeading.classList.add('hidden');
-    el.todayCardsContainer.innerHTML = `
+  if (deck.length === 0) {
+    el.todayStudyBar.classList.add('hidden');
+    el.todayListWrapper.classList.add('hidden');
+    el.todayAnkiContainer.innerHTML = `
       <div class="rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/40 p-6 text-center">
         <p class="text-sm text-slate-400">
           Pulsa <strong class="text-sky-300">Hacerme preguntas de hoy</strong> para contarme en español
           sobre tu día y recibir <strong class="text-violet-300">oraciones cotidianas</strong> +
-          <strong class="text-sky-300">vocabulario clave</strong> a tu medida.
+          <strong class="text-sky-300">vocabulario clave</strong> tarjeta por tarjeta.
         </p>
       </div>
     `;
     return;
   }
 
-  if (state.todayGenerated.length > 0) {
-    el.todayWordsHeading.classList.remove('hidden');
-    el.todayCardsContainer.innerHTML = state.todayGenerated
-      .map((word) => renderVocabCardHtml(word))
-      .join('');
-  } else {
-    el.todayWordsHeading.classList.add('hidden');
-    el.todayCardsContainer.innerHTML = '';
+  el.todayStudyBar.classList.remove('hidden');
+  el.toggleStudyModeBtn.textContent =
+    state.studyMode === 'anki' ? 'Ver todas en lista' : 'Volver al modo 1 a 1';
+
+  if (state.studyMode === 'list') {
+    el.todayAnkiContainer.innerHTML = '';
+    el.todayListWrapper.classList.remove('hidden');
+    el.todayStudyProgress.textContent = `${deck.length} tarjetas generadas hoy`;
+
+    if (state.todaySentences.length > 0) {
+      el.todaySentencesSection.classList.remove('hidden');
+      el.todaySentencesContainer.innerHTML = state.todaySentences
+        .map((item) => renderVocabCardHtml(item))
+        .join('');
+    } else {
+      el.todaySentencesSection.classList.add('hidden');
+      el.todaySentencesContainer.innerHTML = '';
+    }
+
+    if (state.todayGenerated.length > 0) {
+      el.todayWordsHeading.classList.remove('hidden');
+      el.todayCardsContainer.innerHTML = state.todayGenerated
+        .map((word) => renderVocabCardHtml(word))
+        .join('');
+    } else {
+      el.todayWordsHeading.classList.add('hidden');
+      el.todayCardsContainer.innerHTML = '';
+    }
+    return;
   }
+
+  // Modo Anki: 1 tarjeta a la vez
+  el.todayListWrapper.classList.add('hidden');
+
+  if (state.studyCompleted || state.studyIndex >= deck.length) {
+    el.todayStudyProgress.textContent = `Completado (${deck.length} de ${deck.length})`;
+    el.todayAnkiContainer.innerHTML = `
+      <div class="vocab-card rounded-2xl p-7 text-center space-y-4">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-2xl">
+          ✓
+        </div>
+        <div>
+          <h3 class="text-lg font-bold text-white">¡Sesión de hoy completada!</h3>
+          <p class="mt-1.5 text-sm text-slate-400">
+            Entendiste las ${deck.length} tarjetas de hoy. Ya están guardadas en tu biblioteca y listas para tu repaso SM-2.
+          </p>
+        </div>
+        <div class="flex flex-col sm:flex-row justify-center gap-2.5 pt-1">
+          <button
+            id="restart-today-study-btn"
+            type="button"
+            class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-medium text-slate-200 transition"
+          >
+            Repasar esta sesión otra vez
+          </button>
+          <button
+            id="go-sm2-review-btn"
+            type="button"
+            class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-semibold transition"
+          >
+            Ir a Repaso SM-2
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('restart-today-study-btn')?.addEventListener('click', () => {
+      state.studyIndex = 0;
+      state.studyCompleted = false;
+      renderTodaySection();
+    });
+    document.getElementById('go-sm2-review-btn')?.addEventListener('click', () => {
+      switchTab('review');
+    });
+    return;
+  }
+
+  const currentItem = deck[state.studyIndex];
+  const pct = Math.round(((state.studyIndex + 1) / deck.length) * 100);
+  el.todayStudyProgress.textContent = `Tarjeta ${state.studyIndex + 1} de ${deck.length}`;
+
+  el.todayAnkiContainer.innerHTML = `
+    <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+      <div class="h-full bg-emerald-400 transition-all duration-300" style="width: ${pct}%"></div>
+    </div>
+
+    ${renderVocabCardHtml(currentItem, true)}
+
+    <div class="flex items-center gap-2.5">
+      <button
+        id="today-prev-btn"
+        type="button"
+        ${state.studyIndex === 0 ? 'disabled' : ''}
+        class="px-4 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition ${state.studyIndex === 0 ? 'opacity-40 cursor-not-allowed' : ''}"
+      >
+        ← Anterior
+      </button>
+      <button
+        id="today-understood-btn"
+        type="button"
+        class="flex-1 py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
+      >
+        ${state.studyIndex + 1 === deck.length ? 'Sí, la entendí · Finalizar sesión ✓' : 'Sí, la entendí → Siguiente'}
+      </button>
+    </div>
+  `;
+
+  document.getElementById('today-prev-btn')?.addEventListener('click', () => {
+    if (state.studyIndex > 0) {
+      state.studyIndex -= 1;
+      renderTodaySection();
+    }
+  });
+
+  document.getElementById('today-understood-btn')?.addEventListener('click', () => {
+    if (state.studyIndex + 1 >= deck.length) {
+      state.studyCompleted = true;
+    } else {
+      state.studyIndex += 1;
+    }
+    renderTodaySection();
+  });
 }
 
 async function handleAskDailyQuestions() {
@@ -568,6 +720,9 @@ async function handleGenerateVocabulary(useQaContext = false) {
     } else {
       state.todayGenerated = [...wordResult.saved, ...state.todayGenerated];
       state.todaySentences = [...sentenceResult.saved, ...state.todaySentences];
+      state.studyMode = 'anki';
+      state.studyIndex = 0;
+      state.studyCompleted = false;
 
       const [allWords, dueWords] = await Promise.all([
         getAllVocabulary(state.user.uid),
@@ -599,7 +754,7 @@ async function handleGenerateVocabulary(useQaContext = false) {
   }
 }
 
-function renderVocabCardHtml(item) {
+function renderVocabCardHtml(item, showSlowButton = false) {
   const meta = TYPE_META[item.type] || TYPE_META.noun;
   const safeWord = escapeHtml(item.word);
   const safePhonetic = escapeHtml(item.phonetic || '');
@@ -636,14 +791,30 @@ function renderVocabCardHtml(item) {
           <h3 class="mt-2 text-2xl font-bold tracking-tight text-white">${safeWord}</h3>
           ${safePhonetic ? `<p class="text-sm text-sky-300/90 font-mono mt-0.5">${safePhonetic}</p>` : ''}
         </div>
-        <button
-          type="button"
-          data-speak="${escapeAttr(item.word)}"
-          aria-label="Escuchar pronunciación de ${safeWord}"
-          class="shrink-0 w-11 h-11 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 flex items-center justify-center transition"
-        >
-          ${speakerIconSvg()}
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          ${
+            showSlowButton
+              ? `
+                <button
+                  type="button"
+                  data-speak-slow="${escapeAttr(item.word)}"
+                  title="Escuchar más lento"
+                  class="px-2.5 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition"
+                >
+                  🐢 Lento
+                </button>
+              `
+              : ''
+          }
+          <button
+            type="button"
+            data-speak="${escapeAttr(item.word)}"
+            aria-label="Escuchar pronunciación de ${safeWord}"
+            class="w-11 h-11 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 flex items-center justify-center transition"
+          >
+            ${speakerIconSvg()}
+          </button>
+        </div>
       </div>
 
       <p class="mt-3 text-base font-medium text-emerald-300">${safeTranslation}</p>
@@ -981,8 +1152,65 @@ async function handleSaveProfile(e) {
   }
 }
 
-// --- Web Speech API (Pronunciación en-US) ---
-function speakEnglish(text, buttonEl) {
+// --- Web Speech API (Selección inteligente de voz natural en-US + velocidad pausada) ---
+let cachedVoices = [];
+
+function scoreEnglishVoice(voice) {
+  let score = 0;
+  const name = voice.name || '';
+  const lang = voice.lang || '';
+
+  if (lang === 'en-US') score += 40;
+  else if (lang.startsWith('en-')) score += 20;
+  else return -1;
+
+  // Priorizar fuertemente voces neuronales / naturales (Edge Online, Google, Apple Enhanced)
+  if (/natural|neural|online/i.test(name)) score += 60;
+  if (/ava|andrew|aria|jenny|emma|brian|guy|samantha|siri|enhanced|premium/i.test(name)) score += 35;
+  if (/google us english/i.test(name)) score += 50;
+  if (/google/i.test(name)) score += 25;
+
+  // Penalizar voces antiguas robóticas de escritorio
+  if (/desktop|david|zira|mark|espeak/i.test(name)) score -= 35;
+
+  return score;
+}
+
+function getRankedEnglishVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  const all = window.speechSynthesis.getVoices();
+  if (all.length > 0) {
+    cachedVoices = all;
+  }
+  return cachedVoices
+    .filter((v) => v.lang && v.lang.toLowerCase().startsWith('en'))
+    .sort((a, b) => scoreEnglishVoice(b) - scoreEnglishVoice(a));
+}
+
+function populateVoiceSelector() {
+  if (!el.voiceSelect) return;
+  const englishVoices = getRankedEnglishVoices();
+  const current = state.preferredVoiceName;
+
+  el.voiceSelect.innerHTML =
+    '<option value="">Automática (más natural)</option>' +
+    englishVoices
+      .map((v) => {
+        const selected = v.name === current ? 'selected' : '';
+        return `<option value="${escapeAttr(v.name)}" ${selected}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`;
+      })
+      .join('');
+}
+
+function initSpeechVoices() {
+  if (!('speechSynthesis' in window)) return;
+  populateVoiceSelector();
+  window.speechSynthesis.onvoiceschanged = () => {
+    populateVoiceSelector();
+  };
+}
+
+function speakEnglish(text, buttonEl, overrideRate = null) {
   if (!('speechSynthesis' in window)) {
     showToast('Tu navegador no soporta síntesis de voz (Web Speech API).', 'error');
     return;
@@ -991,15 +1219,18 @@ function speakEnglish(text, buttonEl) {
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = 'en-US';
-  utterance.rate = 0.92;
+  utterance.rate = overrideRate ?? state.preferredVoiceRate ?? 0.82;
+  utterance.pitch = 1.0;
 
-  const voices = window.speechSynthesis.getVoices();
-  const enUsVoice =
-    voices.find((v) => v.lang === 'en-US' && /google|samantha|aria|jenny|natural/i.test(v.name)) ||
-    voices.find((v) => v.lang === 'en-US') ||
-    voices.find((v) => v.lang.startsWith('en'));
-  if (enUsVoice) {
-    utterance.voice = enUsVoice;
+  const englishVoices = getRankedEnglishVoices();
+  const selectedVoice =
+    (state.preferredVoiceName && englishVoices.find((v) => v.name === state.preferredVoiceName)) ||
+    englishVoices[0] ||
+    null;
+
+  if (selectedVoice) {
+    utterance.voice = selectedVoice;
+    utterance.lang = selectedVoice.lang || 'en-US';
   }
 
   if (buttonEl) {
