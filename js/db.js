@@ -19,8 +19,8 @@ import {
   updateDoc,
   where,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { db } from './firebase-config.js';
-import { createInitialSm2, getLocalDateString } from './sm2.js';
+import { db } from './firebase-config.js?v=9';
+import { createInitialSm2, getLocalDateString } from './sm2.js?v=9';
 
 export const DEFAULT_PROFILE = {
   name: '',

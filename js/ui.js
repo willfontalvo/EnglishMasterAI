@@ -5,8 +5,8 @@
  * Perfil y Configuración.
  */
 
-import { isFirebaseConfigured, isGasConfigured } from './firebase-config.js';
-import { loginUser, logoutUser, registerUser, subscribeAuth } from './auth.js';
+import { isFirebaseConfigured, isGasConfigured } from './firebase-config.js?v=9';
+import { loginUser, logoutUser, registerUser, subscribeAuth } from './auth.js?v=9';
 import {
   DEFAULT_PROFILE,
   deleteVocabularyWord,
@@ -19,7 +19,7 @@ import {
   saveGeneratedWords,
   saveUserProfile,
   updateWordSm2,
-} from './db.js';
+} from './db.js?v=9';
 import {
   requestDailyVocabulary,
   requestGradeMonologue,
@@ -30,13 +30,13 @@ import {
   requestMonologuePrompt,
   requestReadingStory,
   requestRoleplayTurn,
-} from './api.js';
+} from './api.js?v=9';
 import {
   lookupWordLocal,
   registerDictionaryEntries,
   wrapEnglishWords,
-} from './dictionary.js';
-import { calculateAnkiSm2, getLocalDateString, previewSm2Intervals } from './sm2.js';
+} from './dictionary.js?v=9';
+import { calculateAnkiSm2, getLocalDateString, previewSm2Intervals } from './sm2.js?v=9';
 
 const AVAILABLE_GENRES = [
   'Ciencia Ficción',

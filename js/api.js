@@ -2,7 +2,7 @@
  * Cliente HTTP hacia el Proxy Seguro en Google Apps Script (`Code.gs`).
  */
 
-import { GAS_PROXY_URL, isGasConfigured } from './firebase-config.js';
+import { GAS_PROXY_URL, isGasConfigured } from './firebase-config.js?v=9';
 
 async function postToProxy(bodyObj) {
   if (!isGasConfigured()) {
