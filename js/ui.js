@@ -765,6 +765,21 @@ async function handleGenerateLesson() {
 }
 
 /**
+ * Extrae la pronunciación aproximada en español correspondiente al tiempo verbal seleccionado
+ * (cuando el verbo guarda formato "base | past | participle").
+ */
+function getPronunciationForTense(item, activeTense) {
+  const raw = String(item?.phonetic || '').trim();
+  if (!raw) return '';
+  if (!item?.forms || !raw.includes('|')) return raw;
+
+  const parts = raw.split('|').map((s) => s.trim());
+  const idxMap = { base: 0, past: 1, participle: 2 };
+  const idx = idxMap[activeTense] ?? 0;
+  return parts[idx] || parts[0] || raw;
+}
+
+/**
  * Renderiza una tarjeta de vocabulario u oración.
  * Para verbos, los botones BASE / PAST / PARTICIPLE son interactivos:
  * al tocarlos pronuncian ese tiempo y cambian el ejemplo al tiempo seleccionado.
@@ -775,6 +790,7 @@ function renderVocabCardHtml(item, showSlowButton = false) {
   const activeTense = state.selectedTenses[wordId] || 'base';
   const tenses = parseTenseExamples(item);
   const currentExample = item.forms ? tenses[activeTense] || tenses.base : tenses.base;
+  const currentPronunciation = getPronunciationForTense(item, activeTense);
 
   const activeWordToSpeak = item.forms
     ? item.forms[activeTense] || item.word
@@ -820,7 +836,11 @@ function renderVocabCardHtml(item, showSlowButton = false) {
             ${meta.label}
           </span>
           <h3 class="mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900">${escapeHtml(activeWordToSpeak)}</h3>
-          ${item.phonetic ? `<p class="text-sm text-indigo-600 font-mono mt-0.5">${escapeHtml(item.phonetic)}</p>` : ''}
+          ${
+            currentPronunciation
+              ? `<p class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700"><span>🗣️ Suena como:</span> <span class="font-mono text-indigo-900">${escapeHtml(currentPronunciation)}</span></p>`
+              : ''
+          }
         </div>
         <div class="flex items-center gap-2 shrink-0">
           ${
@@ -1211,7 +1231,11 @@ function renderHowToSay() {
                 Forma más natural
               </span>
               <h3 class="mt-2 text-xl font-extrabold text-slate-900">${escapeHtml(a.naturalEn)}</h3>
-              ${a.phonetic ? `<p class="text-xs font-mono text-indigo-600 mt-0.5">${escapeHtml(a.phonetic)}</p>` : ''}
+              ${
+                a.phonetic
+                  ? `<p class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700"><span>🗣️ Suena como:</span> <span class="font-mono text-indigo-900">${escapeHtml(a.phonetic)}</span></p>`
+                  : ''
+              }
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button type="button" data-speak-slow="${escapeAttr(a.naturalEn)}" class="px-2.5 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-700">🐢</button>
@@ -1220,6 +1244,12 @@ function renderHowToSay() {
               </button>
             </div>
           </div>
+
+          ${
+            a.pronunciationTipEs
+              ? `<p class="text-xs text-indigo-900 bg-indigo-50/70 border border-indigo-100 rounded-xl px-3 py-2">🎙️ <strong>Consejo de pronunciación:</strong> ${escapeHtml(a.pronunciationTipEs)}</p>`
+              : ''
+          }
 
           <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(a.explanationEs)}</p>
 
@@ -1317,6 +1347,7 @@ function renderReviewSection() {
   const tenses = parseTenseExamples(card);
   const currentExample = card.forms ? tenses[activeTense] || tenses.base : tenses.base;
   const activeWord = card.forms ? card.forms[activeTense] || card.word : card.word;
+  const currentPronunciation = getPronunciationForTense(card, activeTense);
 
   const formsHtml = card.forms
     ? `
@@ -1368,7 +1399,11 @@ function renderReviewSection() {
 
       <div class="my-7 text-center">
         <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">${escapeHtml(activeWord)}</h2>
-        ${card.phonetic ? `<p class="mt-2 text-base font-mono text-indigo-600">${escapeHtml(card.phonetic)}</p>` : ''}
+        ${
+          currentPronunciation
+            ? `<p class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700"><span>🗣️ Suena como:</span> <span class="font-mono text-indigo-900">${escapeHtml(currentPronunciation)}</span></p>`
+            : ''
+        }
       </div>
 
       ${
